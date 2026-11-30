@@ -1,14 +1,35 @@
 {% extends "factors/base.html" %}
 {% block title %}Classifier evaluation{% endblock %}
+{% block style %}
+        .print-only, .print-inline { display: none; }
+        @media print {
+            @page { size: A4 portrait; margin: 10mm; }
+            body, .card, .card-header { background: #fff !important; color: #000 !important; }
+            .container-fluid { padding: 0 !important; }
+            .hub-nav, .no-print { display: none !important; }
+            .print-only { display: block !important; }
+            .print-inline { display: inline !important; }
+            .card { border: 1px solid #bbb !important; break-inside: avoid; page-break-inside: avoid; }
+            .card-header { border-bottom: 1px solid #bbb !important; break-after: avoid; page-break-after: avoid; }
+            .table { color: #000 !important; font-size: 0.68rem; }
+            .table td, .table th { border-color: #bbb !important; padding: 1px 4px !important; }
+            .muted { color: #444 !important; }
+            a { color: #000 !important; text-decoration: none; }
+            img.figure { max-width: 100%; max-height: 120mm; break-inside: avoid; }
+            tr, h6 { break-inside: avoid; page-break-inside: avoid; }
+            h6 { break-after: avoid; }
+            .col-md-4, .col-md-6, .col-md-8 { flex: 0 0 100%; max-width: 100%; }
+        }
+{% endblock %}
 {% block content %}
 <h4>Classifier model evaluation</h4>
-<p class="muted small">Does the model identify which stocks end in the better or worse future-performance classes?
+<p class="muted small no-print">Does the model identify which stocks end in the better or worse future-performance classes?
     Evaluated as a classifier, independent of any trading strategy. <b>True class</b> = the class the stock realised
     after the prediction date (the model's own label rule); <b>predicted class</b> = argmax of its class probabilities
     at the date; <b>probability quintile</b> = the stocks of ONE date ranked by one class probability, Q1 lowest .. Q5
     highest — neither the true nor the predicted class.</p>
 
-<form method="get" class="card mb-3"><input type="hidden" name="run" value="1">
+<form method="get" class="card mb-3 no-print"><input type="hidden" name="run" value="1">
     <div class="card-header">Configuration</div>
     <div class="card-body small"><div class="row g-2">
         <div class="col-md-3"><label class="form-label">Model</label>
@@ -33,12 +54,28 @@
 {% if error %}<div class="alert alert-warning py-2">{{ error }}</div>{% endif %}
 {% if evaluation %}{% set ev = evaluation %}{% set c = ev.classification %}{% set q = request.query_string.decode() %}
 {% set csv = url_for('model_evaluation.classifier_csv') ~ '?' ~ q %}
+{% set run_label = namespace(v='walk-forward: every run on its own dates') %}
+{% for r in runs %}{% if args.get('run_id')|string == r.run_id|string %}{% set run_label.v = r.label %}{% endif %}{% endfor %}
+{% set universe_label = namespace(v="the model's universe") %}
+{% for u in universes %}{% if args.get('universe_id')|string == u.id|string %}{% set universe_label.v = u.name %}{% endif %}{% endfor %}
+<div class="d-flex justify-content-end mb-2 no-print">
+    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="printReport()">Print / Save as PDF</button></div>
+<div class="card mb-3 print-only"><div class="card-header">Report configuration</div><div class="card-body small">
+    <table class="table table-sm mb-0"><tbody>
+        <tr><td>Model</td><td>{{ ev.model.name }} ({{ ev.classes|length }} classes)</td></tr>
+        <tr><td>Run</td><td>{{ run_label.v }}</td></tr>
+        <tr><td>Universe</td><td>{{ universe_label.v }}</td></tr>
+        <tr><td>Dates</td><td>{{ args.get('start','')[:10] }} to {{ args.get('end','')[:10] }}</td></tr>
+        <tr><td>Forward-return horizon</td><td>{{ ev.horizon }} bars</td></tr>
+        <tr><td>Probability shown in 2-4</td><td>{{ ev.output_label(target) if target is defined else '—' }}</td></tr>
+        <tr><td>Printed</td><td id="printed-at"></td></tr>
+    </tbody></table></div></div>
 <div class="card mb-3"><div class="card-header">Model and definitions</div><div class="card-body small"><ul class="mb-0">
     <li><b>{{ ev.model.name }}</b> — classes {{ ev.classes|join(', ') }} (worst first)</li>
     <li>True class: {{ ev.model.true_class_definition }}</li>
     <li>Forward return of the probability quintiles: {{ ev.horizon }} bars after the prediction date</li>
-    <li>{{ ev.observations|length }} observations, {{ ev.observations['date'].nunique() if ev.observations|length else 0 }} dates, {{ ev.per_run|length }} run(s) ·
-        <a href="{{ csv }}&part=observations">observations CSV</a> (date, asset, run, true / predicted class, forward return, every class probability)</li>
+    <li>{{ ev.observations|length }} observations, {{ ev.observations['date'].nunique() if ev.observations|length else 0 }} dates, {{ ev.per_run|length }} run(s) <span class="no-print">·
+        <a href="{{ csv }}&part=observations">observations CSV</a> (date, asset, run, true / predicted class, forward return, every class probability)</span></li>
     {% for n in ev.notes %}<li class="muted">{{ n }}</li>{% endfor %}
 </ul></div></div>
 
@@ -52,16 +89,16 @@
             <tr><td>Observations</td><td>{{ c.n_observations }}</td></tr>
             <tr><td class="muted">Chance accuracy</td><td class="muted">{{ '%.4f'|format(1 / ev.classes|length) }}</td></tr>
             </tbody></table>
-            {{ table(per_class, 4, 'class')|safe }} <a href="{{ csv }}&part=per_class">CSV</a></div>
+            {{ table(per_class, 4, 'class')|safe }} <a class="no-print" href="{{ csv }}&part=per_class">CSV</a></div>
         <div class="col-md-8">
-            <div class="mb-1">Confusion matrix:
+            <div class="mb-1">Confusion matrix<span class="print-inline">, row %</span><span class="no-print">:
                 <a href="#" onclick="showConf('share');return false">row % (where did each true class get classified?)</a> ·
-                <a href="#" onclick="showConf('counts');return false">counts</a> · <a href="{{ csv }}&part=confusion">CSV</a></div>
+                <a href="#" onclick="showConf('counts');return false">counts</a> · <a href="{{ csv }}&part=confusion">CSV</a></span></div>
             <img class="figure" id="conf-share" src="data:image/png;base64,{{ figures.confusion_share }}" alt="confusion share">
             <img class="figure" id="conf-counts" style="display:none" src="data:image/png;base64,{{ figures.confusion_counts }}" alt="confusion counts">
         </div>
     </div>
-    {% if ev.per_run|length > 1 %}<details class="mt-2"><summary>Per run</summary>{{ table(ev.per_run, 4, 'run')|safe }}</details>{% endif %}
+    {% if ev.per_run|length > 1 %}<details class="mt-2 per-run"><summary>Per run</summary>{{ table(ev.per_run, 4, 'run')|safe }}</details>{% endif %}
 </div></div>
 
 {% if ev.cross_sectional %}
@@ -69,7 +106,7 @@
     <p class="muted mb-2">Per date, from the model's ranking of the stocks ({{ ev.ranking_label() }}, known at the date) and the realised
         forward return: <b>binary</b> = predicted top half vs a return above the date's median; <b>quintile</b> = the ranking's
         quintile vs the return's quintile (Q1 lowest .. Q5 highest). Comparable across binary, five-class and score models.
-        <a href="#" onclick="showViews('share');return false">row %</a> · <a href="#" onclick="showViews('counts');return false">counts</a></p>
+        <span class="no-print"><a href="#" onclick="showViews('share');return false">row %</a> · <a href="#" onclick="showViews('counts');return false">counts</a></span></p>
     <div class="row g-3">
     {% for view, title, chance in [('binary', 'Binary: above / below the median', 0.5), ('quintile', 'Quintiles', 0.2)] %}
         {% set r = ev.cross_sectional[view] %}
@@ -77,7 +114,7 @@
             <h6>{{ title }} <span class="muted">· accuracy {{ '%.3f'|format(r.accuracy) if r.accuracy is not none else '—' }}
                 (chance {{ chance }}) · balanced {{ '%.3f'|format(r.balanced_accuracy) if r.balanced_accuracy is not none else '—' }}
                 · macro F1 {{ '%.3f'|format(r.macro_f1) if r.macro_f1 is not none else '—' }} · n {{ r.n_observations }}</span>
-                · <a href="{{ csv }}&part={{ view }}">CSV</a></h6>
+                <span class="no-print">· <a href="{{ csv }}&part={{ view }}">CSV</a></span></h6>
             <img class="figure view-share" src="data:image/png;base64,{{ figures[view ~ '_share'] }}" alt="{{ view }} share">
             <img class="figure view-counts" style="display:none" src="data:image/png;base64,{{ figures[view ~ '_counts'] }}" alt="{{ view }} counts">
         </div>
@@ -90,12 +127,12 @@
     <p class="muted mb-1">Per date, stocks ranked by P(class k) into Q1 (lowest probability) .. Q5 (highest). If P(best class) is useful,
         mean returns should rise from Q1 to Q5 (monotonicity close to +1); P(worst class) the opposite. Nothing here assumes it.</p>
     {{ table(overview, 4, 'probability')|safe }}
-    <div class="mt-2">Probability shown below:
+    <div class="mt-2 no-print">Probability shown below:
         {% for k in (ev.probability_quintiles.keys()|list) %}<a class="btn btn-sm {% if k == target %}btn-primary{% else %}btn-outline-secondary{% endif %} py-0"
             href="{{ url_for('model_evaluation.classifier_evaluation') }}?{{ q|replace('prob_class=' ~ args.get('prob_class',''), '') }}&prob_class={{ k }}">{{ ev.output_label(k) }}</a>{% endfor %}</div>
     {% if analysis %}
     <h6 class="mt-3">{{ ev.output_label(target) }} quintiles {% if analysis.monotonicity is not none %}<span class="muted">· monotonicity {{ '%.2f'|format(analysis.monotonicity) }}</span>{% endif %}
-        · <a href="{{ csv }}&part=quintiles&prob_class={{ target }}">per-date returns CSV</a></h6>
+        <span class="no-print">· <a href="{{ csv }}&part=quintiles&prob_class={{ target }}">per-date returns CSV</a></span></h6>
     {% for n in analysis.notes %}<div class="muted">{{ n }}</div>{% endfor %}
     {{ table(analysis.summary, 4, 'quintile')|safe }}
     <p class="muted mt-1 mb-0">observations = stock-dates in the quintile; mean = average of the per-date equal-weight returns; median = over all its stocks;
@@ -104,18 +141,30 @@
 </div></div>
 
 {% if analysis %}
-<div class="card mb-3"><div class="card-header">3. Cumulative returns of the {{ ev.output_label(target) }} quintiles · <a href="{{ csv }}&part=cumulative&prob_class={{ target }}">CSV</a></div>
+<div class="card mb-3"><div class="card-header">3. Cumulative returns of the {{ ev.output_label(target) }} quintiles <span class="no-print">· <a href="{{ csv }}&part=cumulative&prob_class={{ target }}">CSV</a></span></div>
     <div class="card-body">{% if figures.cumulative %}<img class="figure" src="data:image/png;base64,{{ figures.cumulative }}" alt="cumulative">{% else %}<p class="muted small">No return series.</p>{% endif %}</div></div>
 
-<div class="card mb-3"><div class="card-header">4. Correlation of the {{ ev.output_label(target) }} quintile return series · <a href="{{ csv }}&part=correlation&prob_class={{ target }}">CSV</a></div>
+<div class="card mb-3"><div class="card-header">4. Correlation of the {{ ev.output_label(target) }} quintile return series <span class="no-print">· <a href="{{ csv }}&part=correlation&prob_class={{ target }}">CSV</a></span></div>
     <div class="card-body small">{% if figures.correlation %}<img class="figure" src="data:image/png;base64,{{ figures.correlation }}" alt="correlation">
-        <p class="muted mb-0">Correlations near 1 everywhere: the quintiles move together and the probability separates little of the cross-section.</p>
+        <p class="muted mb-0">Correlations near 1 everywhere would mean the quintiles move together and the probability separates
+            little of the cross-section; lower correlations mean the quintiles' returns differ.</p>
         {% else %}<p class="muted">Fewer than 3 dates: no correlation.</p>{% endif %}</div></div>
 {% endif %}
 {% endif %}
 {% endblock %}
 {% block scripts %}
 <script>
+function printReport() {
+    const at = document.getElementById('printed-at');
+    if (at) at.textContent = new Date().toLocaleString();
+    document.querySelectorAll('details').forEach(d => d.open = true);
+    window.print();
+}
+window.addEventListener('beforeprint', () => {
+    const at = document.getElementById('printed-at');
+    if (at && !at.textContent) at.textContent = new Date().toLocaleString();
+    document.querySelectorAll('details').forEach(d => d.open = true);
+});
 function showConf(which) {
     document.getElementById('conf-share').style.display = which === 'share' ? '' : 'none';
     document.getElementById('conf-counts').style.display = which === 'counts' ? '' : 'none';

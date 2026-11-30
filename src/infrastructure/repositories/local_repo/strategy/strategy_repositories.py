@@ -17,15 +17,27 @@ from sqlalchemy.orm import Session
 
 from src.domain.entities.strategy.strategy import DEFINITION_FIELDS, Strategy
 from src.domain.entities.strategy.strategy_experiment import StrategyExperiment
-from src.domain.ports.strategy.strategy_ports import StrategyExperimentPort, StrategyPort
+from src.domain.ports.strategy.strategy_ports import (
+    StrategyEvaluationConfigurationPort,
+    StrategyEvaluationPort,
+    StrategyExperimentPort,
+    StrategyPort,
+)
 from src.infrastructure.models.strategy.strategy import (
+    StrategyEvaluationConfigurationModel,
+    StrategyEvaluationModel,
     StrategyExperimentModel,
     StrategyModel,
     StrategyParameterModel,
     StrategyParameterValueModel,
 )
 from src.infrastructure.repositories.mappers.strategy import strategy_parameter_codec as codec
-from src.infrastructure.repositories.mappers.strategy.strategy_mapper import StrategyExperimentMapper, StrategyMapper
+from src.infrastructure.repositories.mappers.strategy.strategy_mapper import (
+    StrategyEvaluationConfigurationMapper,
+    StrategyEvaluationMapper,
+    StrategyExperimentMapper,
+    StrategyMapper,
+)
 
 
 class _Base:
@@ -194,3 +206,86 @@ class StrategyExperimentRepository(_Base, StrategyExperimentPort):
         return [self.mapper.to_domain(r) for r in rows]
 
     get_by_configuration = get_by_strategy                   # former name
+
+    def get_by_ids(self, ids) -> List[StrategyExperiment]:
+        """The experiments of these ids, in one query (an evaluation's runs)."""
+        ids = sorted({int(i) for i in ids if i is not None})
+        if not ids:
+            return []
+        rows = (self.session.query(StrategyExperimentModel).filter(StrategyExperimentModel.id.in_(ids))
+                .order_by(StrategyExperimentModel.id).all())
+        return [self.mapper.to_domain(r) for r in rows]
+
+
+class StrategyEvaluationRepository(_Base, StrategyEvaluationPort):
+    model_class = StrategyEvaluationModel
+    mapper = StrategyEvaluationMapper
+
+    def add(self, entity):
+        if entity.created_at is None:
+            entity.created_at = datetime.utcnow()
+        return self._save(entity, StrategyEvaluationModel())
+
+    def get_by_strategies(self, strategy_ids: List[int]) -> list:
+        if not strategy_ids:
+            return []
+        rows = (self.session.query(StrategyEvaluationModel)
+                .filter(StrategyEvaluationModel.strategy_id.in_(list(strategy_ids)))
+                .order_by(StrategyEvaluationModel.id.desc()).all())
+        return [self.mapper.to_domain(r) for r in rows]
+
+    def get_by_status(self, status: str) -> list:
+        rows = (self.session.query(StrategyEvaluationModel).filter(StrategyEvaluationModel.status == status)
+                .order_by(StrategyEvaluationModel.id).all())
+        return [self.mapper.to_domain(r) for r in rows]
+
+
+class StrategyEvaluationConfigurationRepository(_Base, StrategyEvaluationConfigurationPort):
+    model_class = StrategyEvaluationConfigurationModel
+    mapper = StrategyEvaluationConfigurationMapper
+
+    def get_by_evaluation(self, evaluation_id: int) -> list:
+        rows = (self.session.query(StrategyEvaluationConfigurationModel)
+                .filter(StrategyEvaluationConfigurationModel.evaluation_id == evaluation_id)
+                .order_by(StrategyEvaluationConfigurationModel.position).all())
+        return [self.mapper.to_domain(r) for r in rows]
+
+    def next_pending(self, evaluation_id: int):
+        """The configuration to run next: one left RUNNING by a stopped worker first, else the first pending."""
+        model = StrategyEvaluationConfigurationModel
+        for status in ("running", "pending"):
+            row = (self.session.query(model).filter(model.evaluation_id == evaluation_id, model.status == status)
+                   .order_by(model.position).first())
+            if row is not None:
+                return self.mapper.to_domain(row)
+        return None
+
+    def status_counts(self, evaluation_id: int) -> dict:
+        model = StrategyEvaluationConfigurationModel
+        rows = (self.session.query(model.status, func.count(model.id)).filter(model.evaluation_id == evaluation_id)
+                .group_by(model.status).all())
+        return {status: int(n) for status, n in rows}
+
+    def candidate_ids(self) -> set:
+        """Strategies created to run a configuration (kept off the strategy list)."""
+        model = StrategyEvaluationConfigurationModel
+        return {int(r[0]) for r in self.session.query(model.candidate_strategy_id)
+                .filter(model.candidate_strategy_id.isnot(None)).all()}
+
+    def selected_for(self, strategy_id: int):
+        """The configuration a strategy version was created from ("use configuration"), or None."""
+        model = StrategyEvaluationConfigurationModel
+        row = (self.session.query(model).filter(model.selected_strategy_id == strategy_id)
+               .order_by(model.selected_at.desc()).first())
+        return self.mapper.to_domain(row)
+
+    def add_all(self, entities: list) -> int:
+        """All the configurations of an evaluation in one transaction."""
+        try:
+            for entity in entities:
+                self.session.add(self.mapper.copy_to_orm(entity, StrategyEvaluationConfigurationModel()))
+            self.session.commit()
+        except Exception:
+            self.session.rollback()
+            raise
+        return len(entities)

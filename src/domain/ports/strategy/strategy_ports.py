@@ -58,3 +58,43 @@ class StrategyExperimentPort(ABC):
 
     @abstractmethod
     def update(self, entity: StrategyExperiment) -> StrategyExperiment: ...
+
+
+class StrategyEvaluationPort(ABC):
+    """Evaluations of strategies and their configurations (added 2026-11-30)."""
+
+    @abstractmethod
+    def get_by_id(self, id: int): ...
+
+    @abstractmethod
+    def get_by_strategies(self, strategy_ids: List[int]) -> list: ...
+
+    @abstractmethod
+    def get_by_status(self, status: str) -> list: ...
+
+    @abstractmethod
+    def add(self, entity): ...
+
+    @abstractmethod
+    def update(self, entity): ...
+
+
+class StrategyEvaluationConfigurationPort(ABC):
+
+    @abstractmethod
+    def get_by_id(self, id: int): ...
+
+    @abstractmethod
+    def get_by_evaluation(self, evaluation_id: int) -> list: ...
+
+    @abstractmethod
+    def next_pending(self, evaluation_id: int): ...
+
+    @abstractmethod
+    def status_counts(self, evaluation_id: int) -> dict: ...
+
+    @abstractmethod
+    def add_all(self, entities: list) -> int: ...
+
+    @abstractmethod
+    def update(self, entity): ...

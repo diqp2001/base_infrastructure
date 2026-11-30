@@ -1,0 +1,28 @@
+{% extends "strategies/base.html" %}
+{% block title %}Use configuration #{{ cfg.position }}{% endblock %}
+{% block content %}
+<div class="card" style="max-width: 720px">
+    <div class="card-header">Use configuration #{{ cfg.position }} of evaluation #{{ ev.id }}</div>
+    <div class="card-body">
+        <p>You are about to configure <b>{{ c.name }}</b> (strategy #{{ c.id }}, v{{ c.version }}) with:</p>
+        <table class="table table-sm">
+            <tr><td class="muted" style="width:40%">Model</td><td>{{ labels.model_type if cfg.model_type else (c.model_type or 'current') }}</td></tr>
+            <tr><td class="muted">Training frequency</td><td>{{ labels.training_frequency }}</td></tr>
+            <tr><td class="muted">Trading frequency</td><td>{{ labels.trading_frequency }}</td></tr>
+            <tr><td class="muted">Stock universe</td><td>{{ labels.stock_universe_id }}</td></tr>
+            <tr><td class="muted">Factor universe</td><td>{{ labels.factor_universe_id }}</td></tr>
+        </table>
+        <p class="mb-1"><b>Performance</b> <span class="muted small">({{ ev.evaluation_start }} to {{ ev.evaluation_end }})</span></p>
+        <table class="table table-sm">
+            {% for name in ['E[Return]', 'Sharpe', 'Sortino', 'Vol.', 'MDD', 'Calmar', 'Ave. Turnover'] %}{% if metrics.get(name) is not none %}
+            <tr><td class="muted" style="width:40%">{{ metric_label(name) }}</td><td>{{ '%.4f'|format(metrics[name]) }}</td></tr>{% endif %}{% endfor %}
+        </table>
+        <div class="muted small mb-3">This creates the next version of {{ c.name }} with exactly the definition this configuration
+            ran, validated and ready to launch. Version {{ c.version }} stays as it is, with its experiments.</div>
+        <form method="post">
+            <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('strategy_evaluations.configuration', strategy_id=c.id, evaluation_id=ev.id, configuration_id=cfg.id) }}">Cancel</a>
+            <button class="btn btn-sm btn-success" id="confirm-use">Use configuration</button>
+        </form>
+    </div>
+</div>
+{% endblock %}

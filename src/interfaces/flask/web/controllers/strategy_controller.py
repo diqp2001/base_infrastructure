@@ -83,9 +83,11 @@ def dashboard():
     rows = s.design.overview()
     experiments = sorted(s.experiments.list(), key=lambda e: e.id, reverse=True)
     names = {r["strategy"].id: f"{r['strategy'].name} v{r['strategy'].version}" for r in rows}
+    candidates = s.evaluations.candidate_ids()          # strategies built to run an evaluation's configurations
+    rows = [r for r in rows if r["strategy"].id not in candidates]
     return render_template("strategies/dashboard.html", projects=s.registry.capabilities(), rows=rows,
                            configurations=[r["strategy"] for r in rows], experiments=experiments, names=names,
-                           registry_keys=set(s.registry.keys()))
+                           registry_keys=set(s.registry.keys()), hidden_candidates=len(candidates))
 
 
 @strategies_bp.route("/<int:configuration_id>/derive", methods=["POST"])
@@ -247,8 +249,10 @@ def new():
 def view(configuration_id: int):
     s = services()
     c = _configuration_or_404(configuration_id)
+    s.evaluations.recover()
     common = dict(c=c, detail=s.design.universe_detail(c), versions=s.configurations.versions(c.name),
-                  experiments=s.experiments.list(configuration_id=c.id))
+                  experiments=s.experiments.list(configuration_id=c.id), current=_current(s, c),
+                  evaluation_history=s.evaluations.history(c))
     try:
         adapter = s.registry.get(c.strategy_type)
     except KeyError:                       # a type no project implements any more: shown as stored, read-only
@@ -264,6 +268,14 @@ def view(configuration_id: int):
                            launchable=getattr(adapter, "launchable", True), capabilities=capabilities,
                            window_default=s.experiments.default_window(c.id) if c.status in ("validated", "locked")
                            else None, **common)
+
+
+def _current(s, c):
+    """The strategy's current configuration in the evaluation's terms (None when its project cannot say)."""
+    try:
+        return s.evaluations.current(c)
+    except Exception:
+        return None
 
 
 def _stored_schema(c):

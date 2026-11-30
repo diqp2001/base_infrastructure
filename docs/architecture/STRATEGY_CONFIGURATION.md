@@ -250,3 +250,45 @@ artifact inspection, comparison with comparability warnings, the `/strategies` w
 Long-only / long-and-cash / top-N, weight / net / turnover / borrow limits, separate signal / rebalance / execution
 frequencies, order types and slippage models, benchmark choice, training without a backtest, STM model types other
 than TFT end to end, paper and live trading. The 10-minute projects are not registered yet (two more adapters).
+
+## Part 4 — Strategy evaluations (2026-11-30)
+
+Evaluate one strategy's model over many configurations without changing the strategy, compare them, and adopt one
+only on request. `/strategies/<id>` → **Evaluate model**.
+
+```
+Strategy ──< StrategyEvaluation ──< StrategyEvaluationConfiguration ──1 StrategyExperiment (execution run)
+                                                                     └─ backtest_runs row (existing registry)
+```
+
+- **Domain** `src/domain/entities/strategy/strategy_evaluation.py`:
+  - `EvaluationGrid`: the selected options per axis (model, training frequency, trading frequency, stock universe,
+    factor universe; `None` = the strategy's current setting); `combinations()` is their Cartesian product
+    (at most 1000).
+  - `StrategyEvaluation`: pending → running → completed | completed_with_errors | failed; cancelled.
+  - `StrategyEvaluationConfiguration`: pending → running → succeeded | failed; invalid; cancelled. Keeps its request,
+    its snapshot (what exactly ran: candidate strategy definition and sections, content hashes, window, universes,
+    git commit), the candidate strategy, the experiment, and the strategy version created when it is used.
+- **Application** `src/application/services/strategy/strategy_evaluation_service.py` (+ `strategy_evaluation_worker.py`):
+  orchestration only.
+  - Each configuration runs on a **candidate strategy**: `StrategyDesignService.derive` copies the evaluated strategy;
+    the configuration's settings are applied through the designer (`schedule_changes`, the project form's
+    `retrain_every_days`, universe tickers / financial assets, factors); the project validates it.
+  - Its backtest is an ordinary `ExperimentService.launch`: same worker, project manager, training, engine, portfolio
+    rule, report, metrics, `backtest_runs` row. **One experiment at a time** (shared IBKR client), so configurations
+    run in sequence; the evaluation waits while another experiment runs. Parallel runs are not offered.
+  - A configuration that cannot be built or validated is `invalid`; a failed backtest is `failed`; the evaluation
+    goes on and ends `completed_with_errors`.
+  - Results read the experiments' `summary['metrics']` (the project report's numbers; nothing recomputed); the
+    comparison chart reads the reports' cumulative returns (`research_renderer.fig_series`).
+  - **Use** = `StrategyDesignService.adopt`: the strategy's next version with exactly the candidate's definition,
+    validated; the evaluated version never changes.
+  - Only what the project can run is offered: CSM decides every session (trading frequency is not a setting) and
+    keeps its model in its parameters; a factor universe maps onto the CSM candidates by factor name.
+  - Candidate strategies are hidden from the strategy list; the universes they copy are hidden from the options.
+- **Persistence**: `strategy_evaluations`, `strategy_evaluation_configurations` (Alembic revision `0002`).
+- **Web** `src/interfaces/flask/web/controllers/strategy_evaluation_controller.py`, templates
+  `strategies/evaluation*.html`: form (live count, time estimate from the project's past backtests) → confirmation →
+  progress (polled) → filters, best configurations, training × trading matrix of a chosen metric, sortable paged
+  table, comparison chart → configuration detail with snapshot → "Use configuration" confirmation.
+- **Tests**: `tests/strategy/test_strategy_evaluation.py` (SQLite, fake runner and project manager).

@@ -1,0 +1,154 @@
+{% extends "strategies/base.html" %}
+{% block title %}Evaluation #{{ ev.id }} · {{ c.name }}{% endblock %}
+{% block content %}
+{% set p = progress %}
+{% set axis_titles = [('training_frequency', 'Training'), ('trading_frequency', 'Trading'), ('stock_universe_id', 'Stock universe'),
+                      ('factor_universe_id', 'Factor universe'), ('model_type', 'Model'), ('status', 'Status')] %}
+{% macro qs(changes) -%}
+{%- set items = [] -%}
+{%- for key in args.keys() -%}{%- if key not in changes -%}{%- for v in args.getlist(key) -%}{%- set _ = items.append(key ~ '=' ~ (v|urlencode)) -%}{%- endfor -%}{%- endif -%}{%- endfor -%}
+{%- for key, v in changes.items() -%}{%- if v is not none -%}{%- set _ = items.append(key ~ '=' ~ (v|string|urlencode)) -%}{%- endif -%}{%- endfor -%}
+?{{ items|join('&') }}
+{%- endmacro %}
+
+<div class="d-flex justify-content-between align-items-start mb-3">
+    <div>
+        <h3 class="mb-1">Evaluation #{{ ev.id }} · {{ ev.name }} <span class="badge badge-{{ ev.status }}" id="ev-status">{{ ev.status }}</span></h3>
+        <div class="muted small">Strategy <a href="{{ url_for('strategies.view', configuration_id=c.id) }}">{{ c.name }} v{{ c.version }} (#{{ c.id }})</a>
+            · {{ ev.evaluation_start }} to {{ ev.evaluation_end }} · capital {{ '{:,.0f}'.format(ev.initial_capital) }}
+            · created {{ ev.created_at.strftime('%Y-%m-%d %H:%M') if ev.created_at else '' }}{% if ev.description %} · {{ ev.description }}{% endif %}</div>
+    </div>
+    <div class="text-end">
+        {% if not ev.is_finished %}
+        <form method="post" action="{{ url_for('strategy_evaluations.evaluation_action', strategy_id=c.id, evaluation_id=ev.id, action='cancel') }}" class="d-inline"
+              onsubmit="return confirm('Cancel the evaluation? No further configuration starts; a backtest already running finishes.')">
+            <button class="btn btn-sm btn-outline-danger">Cancel evaluation</button></form>
+        {% elif ev.status == 'failed' and (p.counts.get('pending') or p.counts.get('running')) %}
+        <form method="post" action="{{ url_for('strategy_evaluations.evaluation_action', strategy_id=c.id, evaluation_id=ev.id, action='resume') }}" class="d-inline">
+            <button class="btn btn-sm btn-primary">Resume</button></form>
+        {% endif %}
+        <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('strategy_evaluations.evaluations', strategy_id=c.id) }}">All evaluations</a>
+    </div>
+</div>
+
+<div class="card mb-3"><div class="card-body small" id="progress" data-url="{{ url_for('strategy_evaluations.evaluation_status', strategy_id=c.id, evaluation_id=ev.id) }}"
+     data-finished="{{ 'true' if p.finished else 'false' }}" data-done="{{ p.done }}">
+    <div><b id="p-done">{{ p.done }}</b> / {{ p.total }} configurations finished
+        <span class="muted" id="p-counts">({% for s, n in p.counts|dictsort %}{{ n }} {{ s }}{% if not loop.last %}, {% endif %}{% endfor %})</span></div>
+    <div class="progress my-2" style="height: 14px"><div class="progress-bar" id="p-bar" style="width: {{ p.percent }}%">{{ p.percent }}%</div></div>
+    <div id="p-current" class="muted">{% if p.current %}Running: configuration #{{ p.current.position }}{% if p.current.experiment_id %}
+        (<a href="{{ url_for('strategies.experiment', experiment_id=p.current.experiment_id) }}">backtest #{{ p.current.experiment_id }}</a>){% endif %}{% endif %}</div>
+    {% if ev.error %}<div class="text-danger mt-1" style="white-space: pre-wrap">{{ ev.error.splitlines()[0] }}</div>{% endif %}
+</div></div>
+
+<form method="get" class="card mb-3" id="filters">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span>Filters <span class="muted small">{{ r.matching }} of {{ r.total }} configurations</span></span>
+        <span><a class="small me-2" href="{{ url_for('strategy_evaluations.evaluation', strategy_id=c.id, evaluation_id=ev.id) }}">clear</a>
+            <button class="btn btn-sm btn-primary py-0">Apply</button></span>
+    </div>
+    <div class="card-body small"><div class="row g-2">
+        {% for axis, title in axis_titles %}{% if r.facets[axis]|length > 1 or r.filters.get(axis) %}
+        <div class="col-md-4 col-lg-2"><div class="fw-semibold">{{ title }}</div>
+            {% for value, label in r.facets[axis] %}
+            <label class="d-block"><input class="form-check-input me-1" type="checkbox" name="f_{{ axis }}" value="{{ value }}"
+                {% if value in r.filters.get(axis, []) %}checked{% endif %}>{{ label }}</label>
+            {% endfor %}</div>
+        {% endif %}{% endfor %}
+        <div class="col-md-4 col-lg-2"><div class="fw-semibold">Metric (matrix, ranking)</div>
+            <select class="form-select form-select-sm" name="metric" onchange="this.form.submit()">
+                {% for m in r.metrics %}<option value="{{ m }}" {% if m == r.metric %}selected{% endif %}>{{ metric_label(m) }}</option>{% endfor %}
+            </select></div>
+    </div>
+    <input type="hidden" name="sort" value="{{ r.sort }}">{% if args.get('dir') %}<input type="hidden" name="dir" value="{{ args.get('dir') }}">{% endif %}
+    </div>
+</form>
+
+{% if r.metrics %}
+<div class="row">
+<div class="col-lg-6"><div class="card mb-3">
+    <div class="card-header">Best configurations <span class="muted small">by {{ metric_label(r.metric) }}{% if r.metric in lower_is_better %} (lower is better){% endif %}, within the filters</span></div>
+    <div class="card-body small">
+        {% for row in r.best %}{% set cfg = row.configuration %}
+        <div class="mb-2"><b>{{ loop.index }}.</b> <a href="{{ url_for('strategy_evaluations.configuration', strategy_id=c.id, evaluation_id=ev.id, configuration_id=cfg.id) }}">#{{ cfg.position }}</a>
+            {{ describe(cfg, row.labels) }}
+            <div class="muted">{% for m in ['Sharpe', 'E[Return]', 'MDD', r.metric]|unique %}{% if row.metrics.get(m) is not none %}{{ metric_label(m) }} {{ '%.3f'|format(row.metrics[m]) }}{% if not loop.last %} · {% endif %}{% endif %}{% endfor %}</div></div>
+        {% else %}<div class="muted">No finished configuration yet.</div>{% endfor %}
+    </div></div></div>
+
+<div class="col-lg-6"><div class="card mb-3">
+    {% set mx = r.matrix %}
+    <div class="card-header">{{ metric_label(mx.metric) }} by training (rows) and trading (columns) frequency
+        <span class="muted small">mean over the other axes in the filters{% if mx.lower_is_better %}; lower is better{% endif %}</span></div>
+    <div class="card-body p-0">
+        {% if mx.cells %}
+        <table class="table table-sm mb-0" id="matrix"><thead><tr><th>Training \ Trading</th>
+            {% for key, label in mx.columns %}<th class="text-end">{{ label }}</th>{% endfor %}</tr></thead><tbody>
+        {% for rkey, rlabel in mx.rows %}<tr><td>{{ rlabel }}</td>
+            {% for ckey, clabel in mx.columns %}{% set cell = mx.cells.get(rkey ~ '|' ~ ckey) %}
+            {% if cell %}
+                {% set span = (mx.high - mx.low) if mx.high != mx.low else 1 %}
+                {% set good = ((cell.value - mx.low) / span) if not mx.lower_is_better else ((mx.high - cell.value) / span) %}
+                <td class="text-end" style="background: rgba(35, 134, 54, {{ '%.2f'|format(0.08 + 0.5 * good) }})"
+                    title="{{ cell.n }} configuration(s)">{{ '%.3f'|format(cell.value) }}{% if cell.n > 1 %} <span class="muted small">({{ cell.n }})</span>{% endif %}</td>
+            {% else %}<td class="text-end muted">—</td>{% endif %}
+            {% endfor %}</tr>{% endfor %}
+        </tbody></table>
+        {% else %}<div class="p-3 muted small">No finished configuration with this metric yet.</div>{% endif %}
+    </div></div></div>
+</div>
+{% endif %}
+
+{% if compare_ids %}
+<div class="card mb-3"><div class="card-header">Cumulative return of configurations {% for i in compare_ids %}#{{ i }}{% if not loop.last %}, {% endif %}{% endfor %}
+    <span class="muted small">(configuration ids)</span></div>
+    <div class="card-body">
+        {% if chart %}<img class="img-fluid" src="data:image/png;base64,{{ chart }}" alt="cumulative returns">{% endif %}
+        {% for n in chart_notes %}<div class="muted small">{{ n }}</div>{% endfor %}
+    </div></div>
+{% endif %}
+
+<form method="get" class="card mb-3">
+    {% for key in args.keys() %}{% if key not in ('compare', 'page') %}{% for v in args.getlist(key) %}<input type="hidden" name="{{ key }}" value="{{ v }}">{% endfor %}{% endif %}{% endfor %}
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span>Configurations <span class="muted small">page {{ r.page }} / {{ r.pages }}</span></span>
+        <button class="btn btn-sm btn-outline-primary py-0">Compare selected (cumulative return)</button>
+    </div>
+    <div class="card-body p-0" style="overflow-x: auto"><table class="table table-sm mb-0" id="results">
+        <thead><tr><th></th>
+            <th><a href="{{ qs({'sort': 'position', 'dir': none, 'page': none}) }}">#</a></th>
+            <th>Train</th><th>Trade</th><th>Stock universe</th><th>Factor universe</th>
+            {% for m in r.metrics %}<th class="text-end"><a href="{{ qs({'sort': m, 'dir': ('asc' if r.sort == m and r.descending != false and (r.descending or m not in lower_is_better) else 'desc'), 'page': none}) }}">{{ metric_label(m) }}</a>{% if r.sort == m %} {{ '▼' if (r.descending if r.descending is not none else m not in lower_is_better) else '▲' }}{% endif %}</th>{% endfor %}
+            <th>Status</th></tr></thead>
+        <tbody>
+        {% for row in r.rows %}{% set cfg = row.configuration %}
+        <tr><td><input class="form-check-input" type="checkbox" name="compare" value="{{ cfg.id }}" {% if cfg.id in compare_ids %}checked{% endif %}
+                {% if cfg.status != 'succeeded' %}disabled{% endif %}></td>
+            <td><a href="{{ url_for('strategy_evaluations.configuration', strategy_id=c.id, evaluation_id=ev.id, configuration_id=cfg.id) }}">#{{ cfg.position }}</a></td>
+            <td>{{ row.labels.training_frequency }}</td><td>{{ row.labels.trading_frequency }}</td>
+            <td>{{ row.labels.stock_universe_id }}</td><td>{{ row.labels.factor_universe_id }}</td>
+            {% for m in r.metrics %}<td class="text-end">{{ '%.3f'|format(row.metrics[m]) if row.metrics.get(m) is not none else '—' }}</td>{% endfor %}
+            <td><span class="badge badge-{{ cfg.status }}" title="{{ cfg.error or '' }}">{{ cfg.status }}</span>
+                {% if cfg.selected_strategy_id %}<span class="badge bg-success">used</span>{% endif %}</td></tr>
+        {% else %}<tr><td colspan="{{ 7 + r.metrics|length }}" class="muted">No configuration matches the filters.</td></tr>{% endfor %}
+        </tbody></table></div>
+    {% if r.pages > 1 %}<div class="card-body py-2 small">
+        {% for n in range(1, r.pages + 1) %}{% if n == r.page %}<b>{{ n }}</b>{% else %}<a href="{{ qs({'page': n}) }}">{{ n }}</a>{% endif %} {% endfor %}</div>{% endif %}
+</form>
+
+<script>
+(function () {
+    const box = document.getElementById('progress');
+    if (box.dataset.finished === 'true') return;
+    const done = box.dataset.done;
+    setInterval(() => fetch(box.dataset.url).then(r => r.json()).then(p => {
+        document.getElementById('p-done').textContent = p.done;
+        document.getElementById('p-bar').style.width = p.percent + '%';
+        document.getElementById('p-bar').textContent = p.percent + '%';
+        document.getElementById('ev-status').textContent = p.status;
+        document.getElementById('p-current').textContent = p.current ? ('Running: configuration #' + p.current.position) : '';
+        if (p.finished || String(p.done) !== done) location.reload();       // new results to show
+    }), 15000);
+})();
+</script>
+{% endblock %}

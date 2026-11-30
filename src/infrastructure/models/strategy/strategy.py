@@ -9,11 +9,16 @@ Tables (2026-11-19):
                               typed fields (bar_frequency, bar_size, model_type, training_window, ...)
   strategy_parameter_values   one row per (strategy, parameter): the value as text, its type, a numeric copy
   strategy_experiments        one row per run of a locked strategy
+  strategy_evaluations        one row per evaluation of a strategy (a research experiment over many
+                              configurations; added 2026-11-30)
+  strategy_evaluation_configurations  one row per combination of an evaluation: its request, snapshot, the
+                              candidate strategy it ran on, its run (strategy_experiments) and, once adopted,
+                              the strategy version created from it
 Codec: src/infrastructure/repositories/mappers/strategy/strategy_parameter_codec.py. Migration of databases holding
 the former shapes: src/infrastructure/database/strategy_universe_migration.py.
 """
 
-from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Column, Date, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 
 from src.infrastructure.models import ModelBase as Base
 
@@ -93,3 +98,55 @@ class StrategyExperimentModel(Base):
 
     def __repr__(self) -> str:
         return f"<StrategyExperimentModel(id={self.id}, strategy={self.strategy_id}, {self.status})>"
+
+
+class StrategyEvaluationModel(Base):
+    __tablename__ = "strategy_evaluations"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    strategy_id = Column(Integer, ForeignKey("strategies.id"), nullable=False, index=True)
+    name = Column(String(200), nullable=False)
+    description = Column(Text, nullable=True)
+    status = Column(String(30), nullable=False, default="pending", index=True)
+    evaluation_start = Column(Date, nullable=False)
+    evaluation_end = Column(Date, nullable=False)
+    initial_capital = Column(Float, nullable=False)
+    grid = Column(Text, nullable=True)                         # JSON: the selected options of each axis
+    created_at = Column(DateTime, nullable=True)
+    started_at = Column(DateTime, nullable=True)
+    completed_at = Column(DateTime, nullable=True)
+    pid = Column(Integer, nullable=True)
+    host = Column(String(200), nullable=True)
+    log_path = Column(String(500), nullable=True)
+    heartbeat_at = Column(DateTime, nullable=True)
+    error = Column(Text, nullable=True)
+
+    def __repr__(self) -> str:
+        return f"<StrategyEvaluationModel(id={self.id}, strategy={self.strategy_id}, {self.status})>"
+
+
+class StrategyEvaluationConfigurationModel(Base):
+    __tablename__ = "strategy_evaluation_configurations"
+    __table_args__ = (UniqueConstraint("evaluation_id", "position", name="uq_strategy_evaluation_position"),)
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    evaluation_id = Column(Integer, ForeignKey("strategy_evaluations.id"), nullable=False, index=True)
+    position = Column(Integer, nullable=False)
+    model_type = Column(String(100), nullable=True)
+    training_frequency = Column(String(10), nullable=True)      # Frequency token ('1mo'); NULL = the strategy's own
+    trading_frequency = Column(String(10), nullable=True)
+    stock_universe_id = Column(Integer, ForeignKey("universes.id"), nullable=True, index=True)
+    factor_universe_id = Column(Integer, ForeignKey("universes.id"), nullable=True, index=True)
+    status = Column(String(20), nullable=False, default="pending", index=True)
+    snapshot = Column(Text, nullable=True)                     # JSON: exactly what ran
+    candidate_strategy_id = Column(Integer, ForeignKey("strategies.id"), nullable=True, index=True)
+    experiment_id = Column(Integer, ForeignKey("strategy_experiments.id"), nullable=True, index=True)
+    started_at = Column(DateTime, nullable=True)
+    completed_at = Column(DateTime, nullable=True)
+    error = Column(Text, nullable=True)
+    selected_strategy_id = Column(Integer, ForeignKey("strategies.id"), nullable=True, index=True)
+    selected_at = Column(DateTime, nullable=True)
+
+    def __repr__(self) -> str:
+        return (f"<StrategyEvaluationConfigurationModel(id={self.id}, evaluation={self.evaluation_id}, "
+                f"#{self.position}, {self.status})>")

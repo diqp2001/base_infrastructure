@@ -49,13 +49,14 @@ def view_labels(view: str, result) -> List[str]:
 def fig_confusion(result, normalised: bool = False, labels: Optional[List[str]] = None, title: str = "True vs "
                   "predicted class"):
     labels = labels or [class_label(k, result.classes) for k in result.classes]
+    columns = [f"pred {x}" if len(x) <= 8 else "pred\n" + x for x in labels]      # long labels would overlap
     if normalised:
         values = np.array([[np.nan if v is None else v for v in row] for row in result.row_normalised()], dtype=float)
-        return _heatmap(values, [f"true {x}" for x in labels], [f"pred {x}" for x in labels],
+        return _heatmap(values, [f"true {x}" for x in labels], columns,
                         f"{title} (share of each true class)", "predicted class", "true class",
                         "Blues", 0.0, 1.0, lambda v: f"{v:.0%}")
     values = np.array(result.confusion_matrix, dtype=float)
-    return _heatmap(values, [f"true {x}" for x in labels], [f"pred {x}" for x in labels],
+    return _heatmap(values, [f"true {x}" for x in labels], columns,
                     f"{title} (counts)", "predicted class", "true class", "Blues", 0.0,
                     max(float(values.max()), 1.0), lambda v: f"{int(v)}")
 

@@ -44,6 +44,9 @@ Reads only. No table is added and nothing is trained or written.
 `/powerbuffet/model-evaluation` (`interfaces/flask/web/controllers/model_evaluation_controller.py`, template
 `model_evaluation/classifier.html`). Select the model, the run (or walk-forward), the universe, the dates, the horizon
 and the probability class. CSV exports via `/powerbuffet/model-evaluation/csv?part=...`.
+"Print / Save as PDF" prints the evaluation as an A4 report: a print stylesheet hides the navigation, the form and
+the CSV links, adds a "Report configuration" table and keeps each section on one page (the browser's print dialog
+saves the PDF; no server-side PDF library).
 
 ## Tests
 

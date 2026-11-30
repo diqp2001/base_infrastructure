@@ -44,9 +44,31 @@ class StrategyServices:
                             universe_local_repo=UniverseRepository(session),
                             universe_factor_local_repo=UniverseFactorRepository(session)),
             strategy_service=self.strategies)
+        evaluation_kwargs = {k: experiment_kwargs.pop(k) for k in ("evaluation_runner", "sleep", "poll_seconds")
+                             if k in experiment_kwargs}
         self.experiments = ExperimentService(self.experiment_repository, self.strategies, runner=runner,
                                              artifact_repository=ModelArtifactRepository(session),
                                              **experiment_kwargs)
+        self.evaluations = self._evaluation_service(session, **evaluation_kwargs)
+
+    def _evaluation_service(self, session, evaluation_runner=None, **kwargs):
+        """StrategyEvaluationService on the same session: its own worker process per evaluation, the experiments
+        above for the runs, the designer for the candidate strategies."""
+        from src.application.services.strategy.strategy_evaluation_service import (
+            DEFAULT_EVALUATIONS_ROOT,
+            StrategyEvaluationService,
+        )
+        from src.infrastructure.repositories.local_repo.strategy.strategy_repositories import (
+            StrategyEvaluationConfigurationRepository,
+            StrategyEvaluationRepository,
+        )
+        e = self.experiments
+        root = (e.results_root.parent / "strategy_evaluations"
+                if e.results_root.name != "strategy_experiments" else DEFAULT_EVALUATIONS_ROOT)
+        return StrategyEvaluationService(
+            StrategyEvaluationRepository(session), StrategyEvaluationConfigurationRepository(session),
+            self.strategies, self.design, e, self.registry, runner=evaluation_runner, results_root=root,
+            clock=e.clock, is_alive=e.is_alive, host=e.host, refresh=session.expire_all, **kwargs)
 
     def new_experiment_repository(self):
         """A repository on its OWN session (the worker's heartbeat thread must not share the run's session)."""

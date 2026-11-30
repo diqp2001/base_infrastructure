@@ -82,3 +82,48 @@ class StrategyExperimentMapper:
         orm.provenance = _dumps(entity.provenance)
         orm.summary = _dumps(entity.summary)
         return orm
+
+
+class StrategyEvaluationMapper:
+
+    FIELDS = ("strategy_id", "name", "description", "status", "evaluation_start", "evaluation_end",
+              "initial_capital", "created_at", "started_at", "completed_at", "pid", "host", "log_path",
+              "heartbeat_at", "error")
+
+    @staticmethod
+    def to_domain(orm):
+        if orm is None:
+            return None
+        from src.domain.entities.strategy.strategy_evaluation import EvaluationGrid, StrategyEvaluation
+        return StrategyEvaluation(id=orm.id, grid=EvaluationGrid.from_dict(_loads(orm.grid)),
+                                  **{f: getattr(orm, f) for f in StrategyEvaluationMapper.FIELDS})
+
+    @staticmethod
+    def copy_to_orm(entity, orm):
+        for f in StrategyEvaluationMapper.FIELDS:
+            setattr(orm, f, getattr(entity, f))
+        orm.grid = _dumps(entity.grid.to_dict())
+        return orm
+
+
+class StrategyEvaluationConfigurationMapper:
+
+    FIELDS = ("evaluation_id", "position", "model_type", "training_frequency", "trading_frequency",
+              "stock_universe_id", "factor_universe_id", "status", "candidate_strategy_id", "experiment_id",
+              "started_at", "completed_at", "error", "selected_strategy_id", "selected_at")
+
+    @staticmethod
+    def to_domain(orm):
+        if orm is None:
+            return None
+        from src.domain.entities.strategy.strategy_evaluation import StrategyEvaluationConfiguration
+        return StrategyEvaluationConfiguration(
+            id=orm.id, snapshot=_loads(orm.snapshot),
+            **{f: getattr(orm, f) for f in StrategyEvaluationConfigurationMapper.FIELDS})
+
+    @staticmethod
+    def copy_to_orm(entity, orm):
+        for f in StrategyEvaluationConfigurationMapper.FIELDS:
+            setattr(orm, f, getattr(entity, f))
+        orm.snapshot = _dumps(entity.snapshot)
+        return orm

@@ -1,0 +1,57 @@
+{% extends "strategies/base.html" %}
+{% block title %}Configuration #{{ cfg.position }} · evaluation #{{ ev.id }}{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-start mb-3">
+    <div>
+        <h3 class="mb-1">Configuration #{{ cfg.position }} <span class="badge badge-{{ cfg.status }}">{{ cfg.status }}</span>
+            {% if cfg.selected_strategy_id %}<span class="badge bg-success">used</span>{% endif %}</h3>
+        <div class="muted small"><a href="{{ url_for('strategy_evaluations.evaluation', strategy_id=c.id, evaluation_id=ev.id) }}">Evaluation #{{ ev.id }} · {{ ev.name }}</a>
+            of <a href="{{ url_for('strategies.view', configuration_id=c.id) }}">{{ c.name }} v{{ c.version }}</a></div>
+    </div>
+    <div class="text-end">
+        {% if cfg.status == 'succeeded' %}
+        <a class="btn btn-success" id="use-configuration" href="{{ url_for('strategy_evaluations.use_configuration', strategy_id=c.id, evaluation_id=ev.id, configuration_id=cfg.id) }}">Use configuration</a>
+        {% endif %}
+        <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('strategy_evaluations.evaluation', strategy_id=c.id, evaluation_id=ev.id) }}">Back to the results</a>
+    </div>
+</div>
+
+{% if cfg.error %}<div class="alert alert-warning py-2" style="white-space: pre-wrap">{{ cfg.error }}</div>{% endif %}
+{% if selected_strategy %}<div class="alert alert-success py-2">Used on {{ cfg.selected_at.strftime('%Y-%m-%d %H:%M') if cfg.selected_at else '' }}:
+    <a href="{{ url_for('strategies.view', configuration_id=selected_strategy.id) }}">{{ selected_strategy.name }} v{{ selected_strategy.version }}</a> was created from it.</div>{% endif %}
+
+<div class="row">
+<div class="col-lg-6">
+    <div class="card mb-3"><div class="card-header">Configuration</div><div class="card-body p-0"><table class="table mb-0">
+        <tr><td class="muted" style="width:40%">Model</td><td>{{ labels.model_type if cfg.model_type else (c.model_type or 'current') }}</td></tr>
+        <tr><td class="muted">Training frequency</td><td>{{ labels.training_frequency }}</td></tr>
+        <tr><td class="muted">Trading frequency</td><td>{{ labels.trading_frequency }}</td></tr>
+        <tr><td class="muted">Stock universe</td><td>{{ labels.stock_universe_id }}</td></tr>
+        <tr><td class="muted">Factor universe</td><td>{{ labels.factor_universe_id }}</td></tr>
+        <tr><td class="muted">Evaluation period</td><td>{{ ev.evaluation_start }} to {{ ev.evaluation_end }}</td></tr>
+        <tr><td class="muted">Candidate strategy</td><td>{% if cfg.candidate_strategy_id %}<a href="{{ url_for('strategies.view', configuration_id=cfg.candidate_strategy_id) }}">#{{ cfg.candidate_strategy_id }}</a>{% else %}—{% endif %}</td></tr>
+        <tr><td class="muted">Backtest (execution run)</td><td>{% if experiment %}<a href="{{ url_for('strategies.experiment', experiment_id=experiment.id) }}">experiment #{{ experiment.id }}</a>
+            <span class="badge badge-{{ experiment.status }}">{{ experiment.status }}</span>
+            {% if experiment.status == 'succeeded' %}· <a href="{{ url_for('strategies.experiment_report', experiment_id=experiment.id) }}">full report</a>{% endif %}{% else %}—{% endif %}</td></tr>
+    </table></div></div>
+
+    <div class="card mb-3"><div class="card-header">Results <span class="muted small">from the backtest report</span></div>
+        <div class="card-body p-0"><table class="table mb-0" id="metrics">
+        {% for name, value in metrics|dictsort %}<tr><td class="muted" style="width:40%">{{ metric_label(name) }}</td><td>{{ '%.4f'|format(value) if value is not none else '—' }}</td></tr>
+        {% else %}<tr><td class="muted">No results{% if experiment and not experiment.is_finished %} yet{% endif %}.</td></tr>{% endfor %}
+        {% if experiment and experiment.summary.get('decisions') %}<tr><td class="muted">Decisions</td><td>{{ experiment.summary.decisions }}</td></tr>{% endif %}
+        </table></div></div>
+
+    {% if artifacts %}
+    <div class="card mb-3"><div class="card-header">Model artifacts</div><div class="card-body small">
+        {% for a in artifacts %}<div>#{{ a.id }} {{ a.name or '' }} {% if a.missing %}<span class="text-danger">missing</span>{% endif %}
+            {% if a.created_at %}<span class="muted">{{ a.created_at }}</span>{% endif %}</div>{% endfor %}
+    </div></div>
+    {% endif %}
+</div>
+<div class="col-lg-6">
+    <div class="card mb-3"><div class="card-header">Configuration snapshot <span class="muted small">exactly what ran: reproducible after the strategy changes</span></div>
+        <div class="card-body"><pre class="small mb-0" style="max-height: 640px; overflow: auto">{{ snapshot_json }}</pre></div></div>
+</div>
+</div>
+{% endblock %}

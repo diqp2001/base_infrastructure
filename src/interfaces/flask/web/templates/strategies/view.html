@@ -10,6 +10,12 @@
         {% if c.description %}<div class="mt-1">{{ c.description }}</div>{% endif %}
     </div>
     <div class="text-end">
+        <div class="mb-2">
+            {% if launchable and c.status in ('validated', 'locked') %}<a class="btn btn-success" href="#launch">Run strategy</a>{% endif %}
+            {% if c.status != 'archived' and capabilities.label is defined %}<a class="btn btn-warning" id="evaluate-model"
+                href="{{ url_for('strategy_evaluations.new_evaluation', strategy_id=c.id) }}"
+                title="Backtest many combinations of training / trading frequency, stock and factor universe without changing this strategy">Evaluate model</a>{% endif %}
+        </div>
         {% if c.is_editable %}
             <a class="btn btn-sm btn-primary" href="{{ url_for('strategies.design', configuration_id=c.id) }}">Design
                 (frequency, training, universe, factors)</a>
@@ -36,6 +42,23 @@
 
 <div class="row">
 <div class="col-lg-8">
+    {% if current %}
+    <div class="card mb-3" id="current-configuration">
+        <div class="card-header">Current configuration</div>
+        <div class="card-body p-0"><table class="table mb-0">
+            <tr><td class="muted" style="width:45%">Model</td><td>{{ current.model }}</td></tr>
+            <tr><td class="muted">Training frequency</td><td>{{ current.training }}</td></tr>
+            <tr><td class="muted">Trading frequency</td><td>{{ current.trading }}</td></tr>
+            <tr><td class="muted">Stock universe</td><td>{{ current.stock_universe }}</td></tr>
+            <tr><td class="muted">Factor universe</td><td>{{ current.factor_universe }}</td></tr>
+            {% if current.selected_from %}{% set sel = current.selected_from %}
+            <tr><td class="muted">Selected from</td><td>
+                <a href="{{ url_for('strategy_evaluations.configuration', strategy_id=c.parent_id or c.id, evaluation_id=sel.evaluation_id, configuration_id=sel.id) }}">Evaluation #{{ sel.evaluation_id }} / Configuration #{{ sel.position }}</a>
+                <span class="muted small">on {{ sel.selected_at.strftime('%Y-%m-%d %H:%M') if sel.selected_at else '' }}</span></td></tr>
+            {% endif %}
+        </table></div>
+    </div>
+    {% endif %}
     <div class="card mb-3">
         <div class="card-header">Strategy definition</div>
         <div class="card-body p-0"><table class="table mb-0">
@@ -85,7 +108,7 @@
 </div>
 <div class="col-lg-4">
     <div class="card mb-3">
-        <div class="card-header">Launch backtest</div>
+        <div class="card-header" id="launch">Launch backtest</div>
         <div class="card-body small">
             {% if launchable and c.status in ('validated', 'locked') %}
             <form method="post" action="{{ url_for('strategies.act', configuration_id=c.id, action='launch') }}">
@@ -134,6 +157,21 @@
                 <button class="btn btn-sm btn-success">Create and design</button>
             </form>
         </div>
+    </div>
+    <div class="card mb-3">
+        <div class="card-header d-flex justify-content-between"><span>Evaluation history</span>
+            <a class="small" href="{{ url_for('strategy_evaluations.evaluations', strategy_id=c.id) }}">all</a></div>
+        <div class="card-body p-0"><table class="table table-sm mb-0" id="evaluation-history">
+            <thead><tr><th>Evaluation</th><th>Date</th><th class="text-end">Configurations</th><th class="text-end">Best Sharpe</th></tr></thead>
+            <tbody>
+            {% for h in evaluation_history[:10] %}{% set e = h.evaluation %}
+            <tr><td><a href="{{ url_for('strategy_evaluations.evaluation', strategy_id=e.strategy_id, evaluation_id=e.id) }}">#{{ e.id }} {{ e.name }}</a>
+                    <span class="badge badge-{{ e.status }}">{{ e.status }}</span></td>
+                <td>{{ e.created_at.strftime('%Y-%m-%d') if e.created_at else '' }}</td>
+                <td class="text-end">{{ h.succeeded }} / {{ h.configurations }}</td>
+                <td class="text-end">{{ '%.2f'|format(h.best_sharpe) if h.best_sharpe is not none else '—' }}</td></tr>
+            {% else %}<tr><td colspan="4" class="muted">No evaluation yet: "Evaluate model" tries many configurations without changing the strategy.</td></tr>{% endfor %}
+            </tbody></table></div>
     </div>
     <div class="card mb-3">
         <div class="card-header">Versions</div>

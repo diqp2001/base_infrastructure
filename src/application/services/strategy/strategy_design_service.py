@@ -222,6 +222,21 @@ class StrategyDesignService:
         draft.universe_id = self._copy_universe(self.universe_of(source), draft.name).id
         return self.strategies.add(draft)
 
+    def adopt(self, source_id: int, target_name: str, parent_id: Optional[int] = None,
+              description: Optional[str] = None) -> Strategy:
+        """A new DRAFT version of ``target_name`` with exactly ``source``'s definition, sections and universe members
+        (e.g. the candidate strategy an evaluation configuration ran on). ``parent_id``: the version it follows."""
+        source = self.get(source_id)
+        draft = source.revise(new_version=1)
+        draft.name = target_name
+        draft.version = self.strategies.latest_version_number(target_name) + 1
+        draft.parent_id = parent_id if parent_id is not None else source.id
+        draft.created_at = self.clock()
+        if description is not None:
+            draft.description = description
+        draft.universe_id = self._copy_universe(self.universe_of(source), draft.name).id
+        return self.strategies.add(draft)
+
     def _copy_universe(self, source: Optional[Universe], strategy_name: str) -> Universe:
         name = f"{strategy_name} universe"
         copy = Universe(name=name, version=self.universes.latest_version_number(name) + 1,

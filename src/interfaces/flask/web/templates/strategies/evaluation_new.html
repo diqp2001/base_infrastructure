@@ -1,0 +1,89 @@
+{% extends "strategies/base.html" %}
+{% set c = o.strategy %}
+{% block title %}Evaluate {{ c.name }} v{{ c.version }}{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-start mb-3">
+    <div>
+        <h3 class="mb-1">Evaluate model · {{ c.name }} <small class="muted">v{{ c.version }}</small></h3>
+        <div class="muted small">Every combination of the options ticked below is backtested as its own configuration.
+            The strategy itself is not changed: you choose a configuration to use afterwards.</div>
+    </div>
+    <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('strategies.view', configuration_id=c.id) }}">Back to the strategy</a>
+</div>
+
+{% if problems %}<div class="alert alert-danger py-2"><ul class="mb-0">{% for p in problems %}<li>{{ p }}</li>{% endfor %}</ul></div>{% endif %}
+
+{% macro checks(name, title, choices, note='') %}
+<div class="col-md-6 col-lg-4 mb-3"><div class="card h-100" data-axis="{{ name }}">
+    <div class="card-header">{{ title }} <span class="muted small axis-count"></span></div>
+    <div class="card-body small" style="max-height: 260px; overflow-y: auto">
+        {% set chosen = form.get(name) %}
+        {% for ch in choices %}
+        <label class="d-block"><input class="form-check-input me-1 axis-box" type="checkbox" name="{{ name }}" value="{{ ch.value }}"
+            {% if chosen is not none %}{% if ch.value|string in chosen %}checked{% endif %}{% elif ch.current %}checked{% endif %}>
+            {{ ch.label }}{% if ch.size is defined %} <span class="muted">({{ ch.size }}{% if ch.usable is defined and ch.usable != ch.size %}, {{ ch.usable }} usable by the model{% endif %})</span>{% endif %}
+            {% if ch.current and ch.value != '' %} <span class="muted">· current</span>{% endif %}</label>
+        {% endfor %}
+        {% if note %}<div class="muted mt-1">{{ note }}</div>{% endif %}
+    </div>
+</div></div>
+{% endmacro %}
+
+<form method="post" action="{{ url_for('strategy_evaluations.create_evaluation', strategy_id=c.id) }}" id="evaluation-form">
+    <input type="hidden" name="action" value="preview">
+    <div class="card mb-3"><div class="card-body row g-2 small">
+        <div class="col-md-4"><label class="form-label">Evaluation name</label>
+            <input class="form-control form-control-sm" name="name" required value="{{ form.get('name', '') }}" placeholder="e.g. Frequency test"></div>
+        <div class="col-md-8"><label class="form-label">Description</label>
+            <input class="form-control form-control-sm" name="description" value="{{ form.get('description', '') }}"></div>
+        <div class="col-md-3"><label class="form-label">Model</label>
+            <select class="form-select form-select-sm" name="model_type">
+                {% for m in o.models %}<option value="{{ m or '' }}" {% if m == c.model_type %}selected{% endif %}>{{ m or 'current' }}</option>{% endfor %}
+            </select></div>
+        <div class="col-md-3"><label class="form-label">Evaluation start</label>
+            <input type="date" class="form-control form-control-sm" name="start" required value="{{ form.get('start') or (o.window.start if o.window else '') }}"></div>
+        <div class="col-md-3"><label class="form-label">Evaluation end</label>
+            <input type="date" class="form-control form-control-sm" name="end" required value="{{ form.get('end') or (o.window.end if o.window else '') }}"></div>
+        <div class="col-md-3"><label class="form-label">Starting capital</label>
+            <input class="form-control form-control-sm" name="initial_capital" required value="{{ form.get('initial_capital') or (o.window.initial_capital|int if o.window else 1000000) }}"></div>
+    </div></div>
+
+    <div class="row">
+        {{ checks('training_frequency', 'Training frequencies (retrain)', o.training, o.training_note) }}
+        {{ checks('trading_frequency', 'Trading / rebalancing frequencies', o.trading, o.trading_note) }}
+        {{ checks('stock_universe_id', 'Stock universes', o.stock_universes, 'Saved universes with financial assets.') }}
+        {{ checks('factor_universe_id', 'Factor universes', o.factor_universes,
+                  ('The model picks its features among ' ~ o.factor_candidates ~ ' candidates: a factor universe keeps the candidates it lists.')
+                  if o.factor_candidates else 'Saved universes that list factors.') }}
+    </div>
+
+    <div class="card mb-3"><div class="card-body d-flex justify-content-between align-items-center">
+        <div><b id="total-count">–</b> configuration(s) <span class="muted small" id="total-detail"></span>
+            <div class="muted small" id="estimate" data-minutes="{{ o.minutes_per_run or '' }}"></div></div>
+        <div>
+            <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('strategies.view', configuration_id=c.id) }}">Cancel</a>
+            <button class="btn btn-sm btn-primary" id="review">Review the configurations</button>
+        </div>
+    </div></div>
+</form>
+
+<script>
+function countAxes() {
+    let total = 1; const parts = [];
+    document.querySelectorAll('[data-axis]').forEach(card => {
+        const n = card.querySelectorAll('.axis-box:checked').length;
+        card.querySelector('.axis-count').textContent = '· ' + n + ' selected';
+        parts.push(n); total *= n;
+    });
+    document.getElementById('total-count').textContent = total;
+    document.getElementById('total-detail').textContent = '= ' + parts.join(' × ');
+    document.getElementById('review').disabled = total === 0;
+    const est = document.getElementById('estimate'), minutes = parseFloat(est.dataset.minutes);
+    est.textContent = minutes ? ('about ' + Math.round(total * minutes / 60 * 10) / 10 + ' h at ' + minutes +
+        ' min per backtest (median of this project\'s past backtests; one backtest runs at a time)') :
+        'One backtest runs at a time; no past backtest of this project to estimate the duration.';
+}
+document.querySelectorAll('.axis-box').forEach(b => b.addEventListener('change', countAxes));
+countAxes();
+</script>
+{% endblock %}

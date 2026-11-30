@@ -64,3 +64,11 @@ def test_csv_exports_and_errors(client):
     assert quint.get_data(as_text=True).splitlines()[0] == ",pred Q1,pred Q2,pred Q3,pred Q4,pred Q5"
     html = client.get(Q5.replace("lgbm_quintile:3", "lgbm_quintile:999")).get_data(as_text=True)
     assert "unknown classifier model" in html
+
+
+def test_the_evaluation_prints_as_a_report(client):
+    html = client.get(Q5).get_data(as_text=True)
+    assert "Print / Save as PDF" in html and "@media print" in html
+    assert "Report configuration" in html and "2024-01-01 to 2024-03-20" in html and "test universe" in html
+    assert '<form method="get" class="card mb-3 no-print">' in html
+    assert "Print / Save as PDF" not in client.get("/powerbuffet/model-evaluation").get_data(as_text=True)

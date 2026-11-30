@@ -14,7 +14,9 @@ src/interfaces/flask/
 │   │   ├── factors/             👈 factor research / analysis: base, analysis, generation, generation_job,
 │   │   │                           research, _analysis_section (included by every results page)
 │   │   ├── research_registry/   👈 /research: base, runs, run, compare, models, model
-│   │   ├── strategies/          👈 /strategies: base, dashboard, new, view, edit, experiment, report, compare
+│   │   ├── strategies/          👈 /strategies: base, dashboard, new, view, edit, experiment, report, compare;
+│   │   │                           evaluation_new / _confirm, evaluation, evaluation_configuration, evaluation_use,
+│   │   │                           evaluations (/strategies/<id>/evaluations: strategy_evaluation_controller)
 │   │   ├── projects/            👈 one subfolder per project: stm/, csm/, spx_v2/ (dashboard, results),
 │   │   │                           dispersion/ (results, detail, maturities)
 │   │   ├── model_evaluation/    👈 /powerbuffet/model-evaluation: classifier (classification metrics, confusion

@@ -24,7 +24,8 @@
 
 <div class="card mb-4">
     <div class="card-header d-flex justify-content-between align-items-center">
-        <span>Strategies <span class="muted small">— every version; open one to create a new strategy from it</span></span>
+        <span>Strategies <span class="muted small">— every version; open one to create a new strategy from it{% if hidden_candidates %}
+            · {{ hidden_candidates }} evaluation candidate(s) not listed (see each evaluation){% endif %}</span></span>
         <input class="form-control form-control-sm" style="max-width:260px" placeholder="filter by name / type"
                oninput="const q=this.value.toLowerCase();document.querySelectorAll('tr.strategy-row').forEach(r=>r.style.display=r.dataset.key.includes(q)?'':'none')">
     </div>
