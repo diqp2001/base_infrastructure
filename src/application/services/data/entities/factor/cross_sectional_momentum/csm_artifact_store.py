@@ -192,10 +192,12 @@ class CSMArtifactStore:
                 out.append((artifact, meta))
         return out
 
-    def select(self, session) -> Optional[Tuple[Any, Dict[str, Any]]]:
-        """Most recent artifact trained as of a session <= ``session``."""
+    def select(self, session, artifact_ids=None) -> Optional[Tuple[Any, Dict[str, Any]]]:
+        """Most recent artifact trained as of a session <= ``session``; among ``artifact_ids`` only when given
+        (a backtest's own models: other runs of the same configuration share this store)."""
         d = pd.Timestamp(session).normalize()
-        usable = [(a, m) for a, m in self.list_artifacts() if pd.Timestamp(m["trained_as_of"]) <= d]
+        usable = [(a, m) for a, m in self.list_artifacts() if pd.Timestamp(m["trained_as_of"]) <= d
+                  and (artifact_ids is None or a.id in artifact_ids)]
         return max(usable, key=lambda am: (pd.Timestamp(am[1]["trained_as_of"]), am[0].id)) if usable else None
 
     def load(self, artifact) -> LoadedCSMModel:

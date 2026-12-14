@@ -93,6 +93,7 @@ class CSMModelTrainer(BaseModelTrainer):
             ticker_to_entity=ordered,
             history_start=history_start,
             retrain_every_days=self.config.get("retrain_every_days", 21),
+            own_models_only=self.config.get("own_models_only", True),
             data_updater=updater,
             universe_service=universe_setup.service,
             universe_id=getattr(universe, "id", None),

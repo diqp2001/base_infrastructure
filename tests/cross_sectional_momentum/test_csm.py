@@ -385,6 +385,55 @@ def test_synthetic_run_report_dashboard_and_pdf(tmp_path):
     assert pdf.status_code == 200 and pdf.data.startswith(b"%PDF")
 
 
+def test_a_backtest_uses_its_own_models_not_another_runs():
+    """Two runs of the same configuration share the model store. A run with a long retraining interval must still
+    train its own model and score with it, not take the newer models of a run that retrained more often."""
+    from src.application.managers.project_managers.cross_sectionnal_project.backtesting.synthetic_demo import (
+        run_synthetic_demo,
+    )
+    from src.application.services.data.entities.factor.cross_sectional_momentum.csm_trading_cycle import (
+        CSMTradingCycle,
+    )
+    from src.application.services.data.entities.factor.spatio_temporal_momentum.stm_progress import (
+        STMProgressTracker,
+    )
+    from src.application.services.misbuffet.data.market_data_history_service import MarketDataHistoryService
+
+    _, first_results, first = run_synthetic_demo(STMProgressTracker(), backtest_sessions=12, n_trials=4,
+                                                 retrain_every_days=3, tickers=[f"T{i}" for i in range(8)],
+                                                 keep_cycle=True)
+    try:
+        first_models = {r.artifact_id for r in first_results if r.artifact_id is not None}
+        assert sum(r.retrained for r in first_results) >= 2
+
+        def second_run(own_models_only):
+            from types import SimpleNamespace
+            history = MarketDataHistoryService(SimpleNamespace(
+                entity_service=SimpleNamespace(repository_factory=first.factory)))   # its own time frontier
+            cycle = CSMTradingCycle(first.factory, first.config, history, first.ticker_to_entity,
+                                    history_start=first.history_start, retrain_every_days=1000,
+                                    universe_service=first.universe_service, universe_id=first.universe_id,
+                                    persist=False, benchmark_entities=first.benchmark_entities,
+                                    own_models_only=own_models_only)
+            return [cycle.step(r.time) for r in first_results]
+
+        shared = second_run(own_models_only=False)       # the former behaviour: the first run's models
+        assert not any(r.retrained for r in shared)
+        assert {r.artifact_id for r in shared if r.artifact_id is not None} <= first_models
+
+        own = second_run(own_models_only=True)
+        assert sum(r.retrained for r in own) == 1         # its own schedule: one model in 12 sessions
+        used = {r.artifact_id for r in own if r.artifact_id is not None}
+        assert len(used) == 1 and not used & first_models
+    finally:
+        first.factory.session.close()
+
+
+def test_the_project_backtest_trains_its_own_models():
+    from src.application.managers.project_managers.cross_sectionnal_project.config import get_config
+    assert get_config()["own_models_only"] is True
+
+
 def test_quintiles_split_the_scored_assets_and_earn_their_equal_weight_next_return():
     from types import SimpleNamespace
     from src.application.services.data.entities.factor.cross_sectional_momentum.csm_report import (

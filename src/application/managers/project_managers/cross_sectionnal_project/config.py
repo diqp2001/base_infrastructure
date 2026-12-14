@@ -83,6 +83,9 @@ DEFAULT_CONFIG: Dict[str, Any] = {
 
     # Retraining (Optuna study + final model) every 21 calendar days, on the labels known at the bar
     'retrain_every_days': 21,
+    # A backtest trains and uses its own models only: the model store is shared by every run of the same
+    # configuration, and another run's newer model would replace this run's retraining schedule
+    'own_models_only': True,
 
     'factors': _factor_configs(),
 

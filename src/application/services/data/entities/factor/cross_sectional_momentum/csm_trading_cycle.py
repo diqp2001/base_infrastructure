@@ -90,8 +90,14 @@ class CSMTradingCycle:
                  history_start, retrain_every_days: int = 21, data_updater: Optional[Callable] = None,
                  universe_service=None, universe_id: Optional[int] = None, persist: bool = True,
                  log: Optional[Callable[[str], None]] = None, benchmark_entities: Optional[Dict[str, int]] = None,
-                 fundamentals=None):
+                 fundamentals=None, own_models_only: bool = False):
+        """own_models_only: retrain and score with the models THIS cycle trained only. The artifact store is shared
+        by every run of the same configuration and universe, so without it a backtest uses another run's newer model
+        and skips its own retraining (a 21-day run fed by a 7-day run's models trades exactly like it). Live trading
+        leaves it off to pick up its stored model after a restart."""
         self.factory = factory
+        self.own_models_only = bool(own_models_only)
+        self._own_artifacts: set = set()
         self.config = config
         self.history_service = history_service
         self.ticker_to_entity = dict(ticker_to_entity)
@@ -147,8 +153,11 @@ class CSMTradingCycle:
         ids = set(self.universe_service.active_entity_ids(session.date()))
         return [t for t, eid in self.ticker_to_entity.items() if eid in ids]
 
+    def _select(self, session: pd.Timestamp):
+        return self.artifact_store.select(session, self._own_artifacts if self.own_models_only else None)
+
     def _retrain_due(self, session: pd.Timestamp) -> bool:
-        selected = self.artifact_store.select(session)
+        selected = self._select(session)
         if selected is None:
             return True
         last = pd.Timestamp(selected[1]["trained_as_of"])
@@ -165,6 +174,7 @@ class CSMTradingCycle:
                  f"{self._when(window[-1])}), {len(dates)} {self._unit} known")
         model = train(dataset, window, self.config, log=self.log)
         artifact, _ = self.artifact_store.save(model, session, self.universe_id, list(self.ticker_to_entity))
+        self._own_artifacts.add(artifact.id)
         return int(artifact.id)
 
     @property
@@ -176,7 +186,7 @@ class CSMTradingCycle:
         return str(ts) if self.config.bar_minutes else str(ts.date())
 
     def _model(self, session: pd.Timestamp):
-        selected = self.artifact_store.select(session)
+        selected = self._select(session)
         if selected is None:
             return None
         artifact = selected[0]

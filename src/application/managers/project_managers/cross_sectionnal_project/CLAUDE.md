@@ -115,6 +115,10 @@ Reusable services: `src/application/services/data/entities/factor/cross_sectiona
 
 ## Key rules
 
+* A backtest trains and scores with its OWN models only (`own_models_only`, default True; 2026-12-03). The
+  artifact store holds every run of the same configuration and universe; before this, a run took the newest
+  model of any run as of the session and skipped its own retraining (strategy evaluation #2: the 21-day run
+  traded the 7-day run's models and returned identical metrics). `CSMArtifactStore.select(session, artifact_ids)`.
 * One path for backtest and live; all decision reads through the frontier; a model trained as of session S
   uses labels known at S only (its window ends the session before) and is usable from S on.
 * Kept separate: results `results/cross_sectional_momentum/`, models `weights/cross_sectional_momentum/`,
