@@ -1,0 +1,65 @@
+{% extends "research_experiments/base.html" %}
+{% from "research_experiments/_macros.html" import fmt, status_badge, duration %}
+{% set c = r.configuration %}
+{% block page_title %}Run {{ r.number }} · {{ e.name }}{% endblock %}
+{% block research %}
+<div class="d-flex justify-content-between align-items-start mb-3">
+    <div>
+        <h3 class="mb-1">Run {{ r.number }} {{ status_badge(r.status) }}</h3>
+        <div class="muted small"><a href="{{ url_for('research_experiments.experiment', experiment_id=e.id) }}">{{ e.name }}</a> · sweep '{{ r.evaluation.name }}' #{{ c.position }}
+            · configuration {{ c.id }}{% if r.reproduces %} · re-run of configuration {{ r.reproduces }}{% endif %}</div>
+        <div class="mt-1">{{ r.description }}</div>
+    </div>
+    <div class="text-end">
+        <form class="d-inline" method="post" action="{{ url_for('research_experiments.rerun', experiment_id=e.id, configuration_id=c.id) }}">
+            <button class="btn btn-sm btn-outline-primary" {% if not c.candidate_strategy_id %}disabled{% endif %} title="Same saved configuration, same locked strategy definition, same window">Reproduce (re-run)</button></form>
+        <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('research_experiments.new_sweep', experiment_id=e.id, from_run=c.id) }}">Duplicate with changes</a>
+        {% if r.backtest_run %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('research_registry.run', run_id=r.backtest_run.id) }}">Portfolio, equity, orders</a>{% endif %}
+    </div>
+</div>
+{% if r.error %}<div class="alert alert-danger py-2 small" style="white-space: pre-wrap">{{ r.error }}</div>{% endif %}
+
+<div class="row g-3">
+<div class="col-lg-6"><div class="card h-100"><div class="card-header">Configuration</div><div class="card-body small">
+    <table class="table table-sm mb-0">
+        <tr><td>Strategy</td><td>{% if r.strategy %}<a href="{{ url_for('strategies.view', configuration_id=r.strategy.id) }}">{{ r.strategy.name }} v{{ r.strategy.version }}</a> ({{ r.strategy.strategy_type }}){% endif %}
+            {% if c.candidate_strategy_id %} · ran on candidate <a href="{{ url_for('strategies.view', configuration_id=c.candidate_strategy_id) }}">#{{ c.candidate_strategy_id }}</a>{% endif %}</td></tr>
+        <tr><td>Model</td><td>{{ r.labels.model_type }}</td></tr>
+        <tr><td>Training frequency</td><td>{{ r.labels.training_frequency }}</td></tr>
+        <tr><td>Trading frequency</td><td>{{ r.labels.trading_frequency }}</td></tr>
+        <tr><td>Financial asset universe</td><td>{{ r.labels.stock_universe_id }}</td></tr>
+        <tr><td>Factor universe</td><td>{{ r.labels.factor_universe_id }}</td></tr>
+        {% for k, v in c.parameters.items() %}<tr><td><code>{{ k }}</code></td><td>{{ v }}</td></tr>{% endfor %}
+        <tr><td>Backtest</td><td>{{ r.evaluation.evaluation_start }} → {{ r.evaluation.evaluation_end }}, capital {{ '{:,.0f}'.format(r.evaluation.initial_capital) }}</td></tr>
+        <tr><td>Code</td><td>{{ r.commit[:10] if r.commit else '—' }}{% if (c.snapshot.get('code') or {}).get('dirty') %} <span class="badge badge-interrupted">uncommitted changes</span>{% endif %}</td></tr>
+    </table>
+</div></div></div>
+<div class="col-lg-6"><div class="card h-100"><div class="card-header">Execution timeline</div><div class="card-body small">
+    {% for label, at in r.timeline %}<div>{{ at.strftime('%Y-%m-%d %H:%M:%S') }} · {{ label }}</div>{% endfor %}
+    <div class="muted mt-1">Duration {{ duration(r.duration) }}{% if r.execution %} · backtest {{ status_badge(r.execution.status) }} (strategy experiment <a href="{{ url_for('strategies.experiment', experiment_id=r.execution.id) }}">#{{ r.execution.id }}</a>){% endif %}
+        {% if r.backtest_run %} · registry run #{{ r.backtest_run.id }} {{ r.backtest_run.status }}{% endif %}</div>
+</div></div></div>
+
+<div class="col-lg-6"><div class="card h-100"><div class="card-header">Portfolio performance</div><div class="card-body p-0">
+    <table class="table table-sm mb-0">{% for m, v in r.metrics.items() %}<tr><td>{{ metric_label(m) }}</td><td class="text-end">{{ fmt(m, v) }}</td></tr>
+    {% else %}<tr><td class="muted">No metric (the run has no report yet).</td></tr>{% endfor %}</table>
+</div></div></div>
+<div class="col-lg-6"><div class="card h-100"><div class="card-header">Model evaluation (classification)</div><div class="card-body p-0">
+    <table class="table table-sm mb-0">{% for m, v in r.classification.items() %}<tr><td>{{ m }}</td><td class="text-end">{{ fmt(m, v) }}</td></tr>
+    {% else %}<tr><td class="muted">This run's model reports no classification metric.</td></tr>{% endfor %}</table>
+    {% if r.quintiles %}<table class="table table-sm mb-0 mt-2"><thead><tr><th>Score quintile</th>{% for k in r.quintiles.values()|first %}<th class="text-end">{{ metric_label(k) }}</th>{% endfor %}</tr></thead>
+        {% for q, row in r.quintiles.items() %}<tr><td>{{ q }}</td>{% for k, v in row.items() %}<td class="text-end">{{ fmt(k, v) }}</td>{% endfor %}</tr>{% endfor %}</table>{% endif %}
+</div></div></div>
+
+<div class="col-lg-6"><div class="card h-100"><div class="card-header">Model artifacts</div><div class="card-body small">
+    {% for a in r.artifacts %}<div>{% if a is mapping %}{% for k, v in a.items() %}{{ k }}: {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}{% else %}{{ a }}{% endif %}</div>
+    {% else %}<span class="muted">No artifact recorded.</span>{% endfor %}
+    {% if r.models %}<div class="mt-2">Linked ML models: {% for m in r.models %}<a href="{{ url_for('research_registry.model', model_id=m.ml_model_id) }}">#{{ m.ml_model_id }}</a> ({{ m.role }}{% if m.model_artifact_id %}, artifact {{ m.model_artifact_id }}{% endif %}){% if not loop.last %}, {% endif %}{% endfor %}</div>{% endif %}
+</div></div></div>
+<div class="col-lg-6"><div class="card h-100"><div class="card-header">Log (end)</div><div class="card-body p-0">
+    <pre class="log mb-0 p-2">{{ r.log_tail or 'No log.' }}</pre></div></div></div>
+
+<div class="col-12"><div class="card"><div class="card-header">Configuration snapshot (immutable, used to reproduce the run)</div><div class="card-body p-0">
+    <pre class="log mb-0 p-2">{{ snapshot_json }}</pre></div></div></div>
+</div>
+{% endblock %}

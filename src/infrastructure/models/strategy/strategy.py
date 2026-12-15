@@ -11,6 +11,7 @@ Tables (2026-11-19):
   strategy_experiments        one row per run of a locked strategy
   strategy_evaluations        one row per evaluation of a strategy (a research experiment over many
                               configurations; added 2026-11-30)
+  research_experiments        (models/research) the research investigation an evaluation (sweep) belongs to
   strategy_evaluation_configurations  one row per combination of an evaluation: its request, snapshot, the
                               candidate strategy it ran on, its run (strategy_experiments) and, once adopted,
                               the strategy version created from it
@@ -120,6 +121,7 @@ class StrategyEvaluationModel(Base):
     log_path = Column(String(500), nullable=True)
     heartbeat_at = Column(DateTime, nullable=True)
     error = Column(Text, nullable=True)
+    experiment_id = Column(Integer, ForeignKey("research_experiments.id"), nullable=True, index=True)   # 0003
 
     def __repr__(self) -> str:
         return f"<StrategyEvaluationModel(id={self.id}, strategy={self.strategy_id}, {self.status})>"
@@ -146,6 +148,9 @@ class StrategyEvaluationConfigurationModel(Base):
     error = Column(Text, nullable=True)
     selected_strategy_id = Column(Integer, ForeignKey("strategies.id"), nullable=True, index=True)
     selected_at = Column(DateTime, nullable=True)
+    parameters = Column(Text, nullable=True)                   # JSON {section.field: value} swept (0003)
+    source_configuration_id = Column(Integer, ForeignKey("strategy_evaluation_configurations.id"), nullable=True,
+                                     index=True)               # the run this one re-runs (0003)
 
     def __repr__(self) -> str:
         return (f"<StrategyEvaluationConfigurationModel(id={self.id}, evaluation={self.evaluation_id}, "

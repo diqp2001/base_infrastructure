@@ -218,6 +218,9 @@ class CrossSectionalAdapter(ProjectAdapter):
                           minimum=1),
                 FieldSpec("label_horizon", "int", csm["label"]["horizon"], "Label horizon (sessions)", minimum=1,
                           maximum=20),
+                FieldSpec("own_models_only", "bool", c.get("own_models_only", True), "Train its own models only",
+                          "Off: a retraining is skipped when a compatible model (same model configuration and "
+                          "universe, trained as of the session) already exists, whichever run trained it"),
             )),
             SectionSchema("portfolio", label="Portfolio construction", fields=(
                 FieldSpec("rule", "choice", "quantile_long_short_inverse_vol", "Rule",
@@ -296,6 +299,7 @@ class CrossSectionalAdapter(ProjectAdapter):
         csm["training"]["gross_exposure"] = s["portfolio"]["gross_exposure"]
         csm["label"]["horizon"] = s["training"]["label_horizon"]
         c["retrain_every_days"] = s["training"]["retrain_every_days"]
+        c["own_models_only"] = s["training"]["own_models_only"]
         c["preload_data"] = s["data_policy"]["preload_data"]
         csm["persist_features"] = s["data_policy"]["persist_features"]
 

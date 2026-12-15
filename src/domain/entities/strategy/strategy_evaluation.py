@@ -11,6 +11,11 @@ frequency, trading frequency, stock universe and factor universe, compared, and 
   it on the configuration (``selected_strategy_id``); the evaluated version is untouched.
 * ``EvaluationGrid`` is the Cartesian product of the selected options. ``None`` in an axis means "the strategy's
   current setting" (e.g. a project whose trading frequency is not a setting).
+* Parameter axes (2026-12-14) sweep any strategy parameter by its ``section.field`` path (e.g.
+  ``portfolio.long_short_quantile: 0.1, 0.2``); each configuration records its values in ``parameters``.
+* An evaluation may belong to a ResearchExperiment (``experiment_id``, research/experiment.py): it is then one sweep of
+  that experiment. A configuration re-running another one records it in ``source_configuration_id`` and runs on the
+  same locked candidate strategy.
 
 Statuses
   evaluation      pending -> running -> completed | completed_with_errors | failed;  pending / running -> cancelled
@@ -20,6 +25,8 @@ Statuses
 from __future__ import annotations
 
 import itertools
+import json
+import re
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -65,6 +72,56 @@ def _universe_id(value: Any, what: str) -> Optional[int]:
     return number
 
 
+_PATH = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_/]*$")
+_SCALARS = (str, int, float, bool, type(None))
+
+
+def parameter_path(path: Any) -> str:
+    """A strategy parameter's ``section.field`` path, checked."""
+    path = str(path or "").strip()
+    if not _PATH.match(path):
+        raise ValueError(f"parameter '{path}': expected 'section.field' (e.g. portfolio.long_short_quantile)")
+    return path
+
+
+def parameter_value(value: Any) -> Any:
+    """A swept value: a JSON scalar (text is read as JSON when it parses: 0.2 -> 0.2, true -> True, null -> None)."""
+    if isinstance(value, str):
+        text = value.strip()
+        try:
+            value = json.loads(text)
+        except ValueError:
+            value = text
+    if not isinstance(value, _SCALARS):
+        raise ValueError(f"parameter value {value!r}: only single values (number, text, true / false, null) can be "
+                         f"swept")
+    return value
+
+
+def parse_parameter_axes(text: str) -> Dict[str, List[Any]]:
+    """``section.field: v1, v2`` per line -> {path: [values]} (the sweep form's text box)."""
+    axes: Dict[str, List[Any]] = {}
+    for number, line in enumerate((text or "").splitlines(), start=1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if ":" not in line and "=" not in line:
+            raise ValueError(f"parameter line {number} '{line}': expected 'section.field: value, value'")
+        path, _, values = line.partition(":") if ":" in line else line.partition("=")
+        path = parameter_path(path)
+        if path in axes:
+            raise ValueError(f"parameter {path} is given twice")
+        axes[path] = [parameter_value(v) for v in values.split(",") if v.strip()]
+        if not axes[path]:
+            raise ValueError(f"parameter {path}: give at least one value")
+    return axes
+
+
+def format_parameter_axes(axes: Dict[str, Sequence[Any]]) -> str:
+    return "\n".join(f"{path}: {', '.join(json.dumps(v) if not isinstance(v, str) else v for v in values)}"
+                     for path, values in axes.items())
+
+
 def _unique(values: Sequence[Any], what: str) -> Tuple[Any, ...]:
     if not values:
         raise ValueError(f"select at least one {what}")
@@ -84,12 +141,20 @@ class EvaluationGrid:
     trading_frequencies: Tuple[Optional[str], ...] = (None,)
     stock_universe_ids: Tuple[Optional[int], ...] = (None,)
     factor_universe_ids: Tuple[Optional[int], ...] = (None,)
+    parameters: Tuple[Tuple[str, Tuple[Any, ...]], ...] = ()          # ((path, values), ...) in the given order
 
     @classmethod
     def of(cls, model_types=(None,), training_frequencies=(None,), trading_frequencies=(None,),
-           stock_universe_ids=(None,), factor_universe_ids=(None,)) -> "EvaluationGrid":
-        """Normalised and checked: frequency tokens, universe ids, no empty axis, no duplicate."""
+           stock_universe_ids=(None,), factor_universe_ids=(None,),
+           parameters: Optional[Dict[str, Sequence[Any]]] = None) -> "EvaluationGrid":
+        """Normalised and checked: frequency tokens, universe ids, parameter paths and values, no empty axis, no
+        duplicate."""
+        swept = tuple((parameter_path(path), _unique([parameter_value(v) for v in values], f"value of {path}"))
+                      for path, values in (parameters or {}).items())
+        if len({p for p, _ in swept}) != len(swept):
+            raise ValueError("a parameter is swept twice")
         return cls(
+            parameters=swept,
             model_types=_unique([(str(m).strip() or None) if m is not None else None for m in model_types], "model"),
             training_frequencies=_unique([_frequency_token(f, "Training frequency") for f in training_frequencies],
                                          "training frequency"),
@@ -105,7 +170,8 @@ class EvaluationGrid:
     def sizes(self) -> Dict[str, int]:
         return {"model_type": len(self.model_types), "training_frequency": len(self.training_frequencies),
                 "trading_frequency": len(self.trading_frequencies), "stock_universe_id": len(self.stock_universe_ids),
-                "factor_universe_id": len(self.factor_universe_ids)}
+                "factor_universe_id": len(self.factor_universe_ids),
+                **{path: len(values) for path, values in self.parameters}}
 
     @property
     def count(self) -> int:
@@ -114,22 +180,35 @@ class EvaluationGrid:
             n *= size
         return n
 
+    @property
+    def parameter_axes(self) -> Dict[str, List[Any]]:
+        return {path: list(values) for path, values in self.parameters}
+
     def combinations(self) -> List[Dict[str, Any]]:
-        """Every combination, in a fixed order (model, training, trading, stock universe, factor universe)."""
-        return [dict(zip(AXES, values)) for values in itertools.product(
-            self.model_types, self.training_frequencies, self.trading_frequencies, self.stock_universe_ids,
-            self.factor_universe_ids)]
+        """Every combination, in a fixed order (model, training, trading, stock universe, factor universe, then the
+        parameters in their given order). A grid without parameter axes gives exactly the five axes."""
+        paths = [p for p, _ in self.parameters]
+        out = []
+        for values in itertools.product(self.model_types, self.training_frequencies, self.trading_frequencies,
+                                        self.stock_universe_ids, self.factor_universe_ids,
+                                        *[v for _, v in self.parameters]):
+            combo = dict(zip(AXES, values[:len(AXES)]))
+            if paths:
+                combo["parameters"] = dict(zip(paths, values[len(AXES):]))
+            out.append(combo)
+        return out
 
     def to_dict(self) -> Dict[str, List[Any]]:
         return {"model_types": list(self.model_types), "training_frequencies": list(self.training_frequencies),
                 "trading_frequencies": list(self.trading_frequencies),
                 "stock_universe_ids": list(self.stock_universe_ids),
-                "factor_universe_ids": list(self.factor_universe_ids)}
+                "factor_universe_ids": list(self.factor_universe_ids),
+                **({"parameters": self.parameter_axes} if self.parameters else {})}
 
     @classmethod
     def from_dict(cls, data: Optional[Dict[str, Any]]) -> "EvaluationGrid":
         data = data or {}
-        return cls.of(**{k: data.get(k) or [None] for k in (
+        return cls.of(parameters=data.get("parameters") or None, **{k: data.get(k) or [None] for k in (
             "model_types", "training_frequencies", "trading_frequencies", "stock_universe_ids",
             "factor_universe_ids")})
 
@@ -141,7 +220,8 @@ class StrategyEvaluation(Entity):
                  description: str = "", status: str = PENDING, created_at: Optional[datetime] = None,
                  started_at: Optional[datetime] = None, completed_at: Optional[datetime] = None,
                  pid: Optional[int] = None, host: Optional[str] = None, log_path: Optional[str] = None,
-                 heartbeat_at: Optional[datetime] = None, error: Optional[str] = None):
+                 heartbeat_at: Optional[datetime] = None, error: Optional[str] = None,
+                 experiment_id: Optional[int] = None):
         super().__init__(id)
         if not (name or "").strip():
             raise ValueError("an evaluation needs a name")
@@ -167,6 +247,7 @@ class StrategyEvaluation(Entity):
         self.log_path = log_path
         self.heartbeat_at = heartbeat_at
         self.error = error
+        self.experiment_id = experiment_id                     # the ResearchExperiment this sweep belongs to
 
     @property
     def is_finished(self) -> bool:
@@ -225,7 +306,8 @@ class StrategyEvaluationConfiguration(Entity):
                  candidate_strategy_id: Optional[int] = None, experiment_id: Optional[int] = None,
                  started_at: Optional[datetime] = None, completed_at: Optional[datetime] = None,
                  error: Optional[str] = None, selected_strategy_id: Optional[int] = None,
-                 selected_at: Optional[datetime] = None):
+                 selected_at: Optional[datetime] = None, parameters: Optional[Dict[str, Any]] = None,
+                 source_configuration_id: Optional[int] = None):
         super().__init__(id)
         if status not in CONFIGURATION_STATUSES:
             raise ValueError(f"unknown configuration status '{status}'")
@@ -247,18 +329,27 @@ class StrategyEvaluationConfiguration(Entity):
         self.error = error
         self.selected_strategy_id = selected_strategy_id
         self.selected_at = selected_at
+        self.parameters: Dict[str, Any] = {parameter_path(k): parameter_value(v)
+                                           for k, v in (parameters or {}).items()}
+        self.source_configuration_id = source_configuration_id      # the run this one reproduces
 
     @property
     def request(self) -> Dict[str, Any]:
-        return {axis: getattr(self, axis) for axis in AXES}
+        out = {axis: getattr(self, axis) for axis in AXES}
+        if self.parameters:
+            out["parameters"] = dict(self.parameters)
+        return out
 
     @property
     def is_finished(self) -> bool:
         return self.status in CONFIGURATION_FINISHED
 
     def start(self, at: datetime, candidate_strategy_id: int, snapshot: Dict[str, Any]) -> None:
+        """Running on its candidate; the snapshot is written once and never replaced (a resumed run keeps it)."""
         if self.status not in (PENDING, RUNNING):
             raise ValueError(f"configuration {self.id} cannot start from status '{self.status}'")
+        if self.snapshot and snapshot != self.snapshot:
+            raise ValueError(f"configuration {self.id} already has its snapshot: it is immutable")
         self.status, self.started_at = RUNNING, self.started_at or at
         self.candidate_strategy_id = candidate_strategy_id
         self.snapshot = dict(snapshot)

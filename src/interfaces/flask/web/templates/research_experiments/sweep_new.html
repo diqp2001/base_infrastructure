@@ -1,0 +1,75 @@
+{% extends "research_experiments/base.html" %}
+{% block page_title %}New sweep · {{ e.name }}{% endblock %}
+{% block research %}
+<h3 class="mb-1">New sweep · {{ e.name }}</h3>
+<div class="muted small mb-3">Every combination of the options below becomes one run: its configuration is snapshotted, its model
+    trained (or a compatible one reused) and its backtest run by the Misbuffet engine, one backtest at a time in a background worker.
+    The strategy itself is never changed.</div>
+{% if problems %}<div class="alert alert-danger py-2"><ul class="mb-0">{% for p in problems %}<li>{{ p }}</li>{% endfor %}</ul></div>{% endif %}
+
+<form method="get" class="card mb-3"><div class="card-body row g-2 small align-items-end">
+    {% if form.get('strategy_id') %}<input type="hidden" name="from_run" value="{{ request.args.get('from_run', '') }}">{% endif %}
+    <div class="col-md-8"><label class="form-label">Strategy (model, project, current universes)</label>
+        <select class="form-select form-select-sm" name="strategy_id" onchange="this.form.submit()">
+            <option value="">— choose —</option>
+            {% for st in strategies %}<option value="{{ st.id }}" {% if st.id == strategy_id %}selected{% endif %}>{{ st.name }} v{{ st.version }} · {{ st.strategy_type }} · model {{ st.model_type or '—' }} · {{ st.status }}</option>{% endfor %}
+        </select></div>
+    <div class="col-md-2"><button class="btn btn-sm btn-outline-primary">Choose</button></div>
+</div></form>
+
+{% if o %}{% set c = o.strategy %}
+{% macro checks(name, title, choices, note='') %}
+<div class="col-md-6 col-lg-3 mb-3"><div class="card h-100">
+    <div class="card-header">{{ title }}</div>
+    <div class="card-body small" style="max-height: 240px; overflow-y: auto">
+        {% set chosen = form.get(name) %}
+        {% for ch in choices %}
+        <label class="d-block"><input class="form-check-input me-1" type="checkbox" name="{{ name }}" value="{{ ch.value }}"
+            {% if chosen is not none %}{% if ch.value|string in chosen %}checked{% endif %}{% elif ch.current %}checked{% endif %}>
+            {{ ch.label }}{% if ch.size is defined %} <span class="muted">({{ ch.size }}{% if ch.usable is defined and ch.usable != ch.size %}, {{ ch.usable }} usable{% endif %})</span>{% endif %}</label>
+        {% endfor %}
+        {% if note %}<div class="muted mt-1">{{ note }}</div>{% endif %}
+    </div>
+</div></div>
+{% endmacro %}
+<form method="post" action="{{ url_for('research_experiments.create_sweep', experiment_id=e.id) }}">
+    <input type="hidden" name="strategy_id" value="{{ c.id }}">
+    <input type="hidden" name="action" value="preview">
+    <div class="card mb-3"><div class="card-body row g-2 small">
+        <div class="col-md-4"><label class="form-label">Sweep name</label>
+            <input class="form-control form-control-sm" name="name" required value="{{ form.get('name', '') }}" placeholder="e.g. retraining frequency"></div>
+        <div class="col-md-8"><label class="form-label">Description</label>
+            <input class="form-control form-control-sm" name="description" value="{{ form.get('description', '') }}"></div>
+        <div class="col-md-3"><label class="form-label">Model</label>
+            <select class="form-select form-select-sm" name="model_type">
+                {% set chosen = form.get('model_type') %}
+                {% for m in o.models %}<option value="{{ m or '' }}" {% if (chosen and (m or '') in chosen) or (not chosen and m == c.model_type) %}selected{% endif %}>{{ m or 'current' }}</option>{% endfor %}
+            </select></div>
+        <div class="col-md-3"><label class="form-label">Backtest start</label>
+            <input type="date" class="form-control form-control-sm" name="start" required value="{{ form.get('start') or (o.window.start if o.window else '') }}"></div>
+        <div class="col-md-3"><label class="form-label">Backtest end</label>
+            <input type="date" class="form-control form-control-sm" name="end" required value="{{ form.get('end') or (o.window.end if o.window else '') }}"></div>
+        <div class="col-md-3"><label class="form-label">Initial capital</label>
+            <input class="form-control form-control-sm" name="initial_capital" required value="{{ form.get('initial_capital') or (o.window.initial_capital|int if o.window else 1000000) }}"></div>
+    </div></div>
+    <div class="row">
+        {{ checks('training_frequency', 'Training (retraining) frequencies', o.training, o.training_note) }}
+        {{ checks('trading_frequency', 'Trading / rebalancing frequencies', o.trading, o.trading_note) }}
+        {{ checks('stock_universe_id', 'Financial asset universes', o.stock_universes) }}
+        {{ checks('factor_universe_id', 'Factor universes', o.factor_universes) }}
+    </div>
+    <div class="card mb-3"><div class="card-header">Strategy parameters to sweep</div><div class="card-body row g-2 small">
+        <div class="col-md-7">
+            <textarea class="form-control form-control-sm font-monospace" name="parameters" rows="5" placeholder="section.field: value, value&#10;portfolio.long_short_quantile: 0.1, 0.2&#10;training.training_window_rows: 252, 504">{{ form.get('parameters', '') }}</textarea>
+            <div class="muted mt-1">One parameter per line; each value list is one more axis of the grid (training window, positions per side,
+                long-only / long-short, weighting, ... whatever the strategy exposes).</div>
+            {% if reuse_parameter %}<label class="d-block mt-2"><input class="form-check-input me-1" type="checkbox" name="reuse_models" value="on" {% if form.get('reuse_models') %}checked{% endif %}>
+                Reuse compatible trained models (same model configuration and universe, trained as of the session, by any run) instead of training its own</label>{% endif %}
+        </div>
+        <div class="col-md-5" style="max-height: 180px; overflow-y: auto"><div class="muted">Parameters of {{ c.strategy_type }} (current / default value):</div>
+            {% for path, kind, default in parameter_fields %}<div><code>{{ path }}</code> <span class="muted">{{ kind }} · {{ default }}</span></div>{% endfor %}</div>
+    </div></div>
+    <button class="btn btn-sm btn-primary">Preview the runs</button>
+</form>
+{% endif %}
+{% endblock %}

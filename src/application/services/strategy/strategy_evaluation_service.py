@@ -49,6 +49,7 @@ from src.domain.entities.strategy.strategy_evaluation import (
     EvaluationGrid,
     StrategyEvaluation,
     StrategyEvaluationConfiguration,
+    parse_parameter_axes,
 )
 
 DEFAULT_EVALUATIONS_ROOT = REPO_ROOT / "results" / "strategy_evaluations"
@@ -222,12 +223,19 @@ class StrategyEvaluationService:
         problems = []
         grid = None
         try:
+            parameters = parse_parameter_axes(str(form.get("parameters") or ""))
+            if str(form.get("reuse_models") or "").lower() in ("1", "on", "true", "yes"):
+                path = self.reuse_parameter(self.strategies.get(strategy_id))
+                if path is None:
+                    raise ValueError("this project cannot reuse trained models: it always trains its own")
+                parameters.setdefault(path, [False])
             grid = EvaluationGrid.of(model_types=picked("model_type"),
                                      training_frequencies=picked("training_frequency"),
                                      trading_frequencies=picked("trading_frequency"),
                                      stock_universe_ids=picked("stock_universe_id"),
-                                     factor_universe_ids=picked("factor_universe_id"))
-        except ValueError as e:
+                                     factor_universe_ids=picked("factor_universe_id"),
+                                     parameters=parameters)
+        except (ValueError, LookupError) as e:
             problems.append(str(e))
         window = None
         try:
@@ -291,27 +299,87 @@ class StrategyEvaluationService:
             elif candidates is not None and not ({names.get(i) for i in u["factor_ids"]} & set(candidates)):
                 problems.append(f"factor universe {self.universe_label(u)} contains none of the model's "
                                 f"{len(candidates)} candidate features")
+        for path, values in grid.parameters:
+            problems += self._parameter_problems(strategy, path, values)
         if grid.count > MAX_CONFIGURATIONS:
             problems.append(f"{grid.count} configurations: at most {MAX_CONFIGURATIONS} per evaluation")
         return problems
+
+    def _parameter_problems(self, strategy, path: str, values) -> List[str]:
+        """A swept parameter must be one of the strategy's settings, each value acceptable to its field."""
+        from src.domain.entities.strategy.configuration_schema import coerce
+        section, field = path.split(".", 1)
+        if self.registry.has_form(strategy.strategy_type):
+            spec = self._schema_field(strategy, section, field)
+            if spec is None:
+                return [f"parameter {path} is not a setting of project {strategy.strategy_type}"]
+            out = []
+            for v in values:
+                _, error = coerce(spec, v)
+                if error:
+                    out.append(f"parameter {path} = {v!r}: {error}")
+            return out
+        if field not in strategy.section(section):
+            return [f"parameter {path} is not a setting of strategy #{strategy.id} (section '{section}' has no "
+                    f"'{field}')"]
+        return []
+
+    def reuse_parameter(self, strategy) -> Optional[str]:
+        """The ``section.field`` switching model reuse off / on (own_models_only), None when the project has none."""
+        section = self._form_field(strategy, "own_models_only")
+        return f"{section}.own_models_only" if section else None
 
     # ================================================================================================================
     # create / cancel / resume
     # ================================================================================================================
     def create(self, strategy_id: int, grid: EvaluationGrid, name: str, window, description: str = "",
-               start: bool = True) -> StrategyEvaluation:
+               start: bool = True, experiment_id: Optional[int] = None) -> StrategyEvaluation:
         problems = self.check(strategy_id, grid)
         if problems:
             raise EvaluationInvalid(problems)
         evaluation = self.evaluations.add(StrategyEvaluation(
             strategy_id=strategy_id, name=name, description=description, evaluation_start=window.start,
             evaluation_end=window.end, initial_capital=float(window.initial_capital), grid=grid,
-            created_at=self.clock()))
+            created_at=self.clock(), experiment_id=experiment_id))
         self.configurations.add_all([StrategyEvaluationConfiguration(evaluation_id=evaluation.id, position=i, **combo)
                                      for i, combo in enumerate(grid.combinations(), start=1)])
         evaluation.log_path = str(self.results_root / f"evaluation_{evaluation.id}" / "worker.log")
         evaluation = self.evaluations.update(evaluation)
         return self.start_worker(evaluation.id) if start else evaluation
+
+    def rerun(self, configuration_id: int, start: bool = True) -> Tuple[StrategyEvaluation,
+                                                                          StrategyEvaluationConfiguration]:
+        """Reproduce a run: a NEW evaluation of one configuration, in the same experiment, on the same locked candidate
+        strategy (exactly the definition that ran) and window. The original run is never touched. Refused while a
+        re-run of the same configuration is pending or running (a double click does not start two backtests)."""
+        source = self.configurations.get_by_id(configuration_id)
+        if source is None:
+            raise LookupError(f"configuration {configuration_id} does not exist")
+        if source.candidate_strategy_id is None:
+            raise ValueError(f"configuration #{source.position} never ran (no candidate strategy): nothing to "
+                             f"reproduce; duplicate it instead")
+        if hasattr(self.configurations, "active_reruns_of") and self.configurations.active_reruns_of(source.id):
+            raise ValueError("a re-run of this configuration is already pending or running")
+        original = self.get(source.evaluation_id)
+        grid = EvaluationGrid.of(model_types=[source.model_type], training_frequencies=[source.training_frequency],
+                                 trading_frequencies=[source.trading_frequency],
+                                 stock_universe_ids=[source.stock_universe_id],
+                                 factor_universe_ids=[source.factor_universe_id],
+                                 parameters={k: [v] for k, v in source.parameters.items()} or None)
+        evaluation = self.evaluations.add(StrategyEvaluation(
+            strategy_id=original.strategy_id, name=f"Re-run of {original.name} #{source.position}",
+            description=f"Reproduces configuration #{source.position} of evaluation #{original.id} on its candidate "
+                        f"strategy #{source.candidate_strategy_id}",
+            evaluation_start=original.evaluation_start, evaluation_end=original.evaluation_end,
+            initial_capital=original.initial_capital, grid=grid, created_at=self.clock(),
+            experiment_id=original.experiment_id))
+        self.configurations.add_all([StrategyEvaluationConfiguration(
+            evaluation_id=evaluation.id, position=1, candidate_strategy_id=source.candidate_strategy_id,
+            source_configuration_id=source.id, **source.request)])
+        evaluation.log_path = str(self.results_root / f"evaluation_{evaluation.id}" / "worker.log")
+        evaluation = self.evaluations.update(evaluation)
+        configuration = self.configurations.get_by_evaluation(evaluation.id)[0]
+        return (self.start_worker(evaluation.id) if start else evaluation), configuration
 
     def start_worker(self, evaluation_id: int) -> StrategyEvaluation:
         evaluation = self.get(evaluation_id)
@@ -390,7 +458,16 @@ class StrategyEvaluationService:
     def _execute(self, evaluation: StrategyEvaluation, configuration: StrategyEvaluationConfiguration) -> None:
         from src.application.services.strategy.backtest_window import BacktestWindow
         if configuration.experiment_id is None:
-            if configuration.candidate_strategy_id is None:
+            if configuration.candidate_strategy_id is not None and configuration.status == PENDING:
+                try:                                    # a re-run: the locked candidate that ran before
+                    candidate = self.strategies.get(configuration.candidate_strategy_id)
+                except LookupError as e:
+                    configuration.invalidate(self.clock(), f"{type(e).__name__}: {e}")
+                    self.configurations.update(configuration)
+                    return
+                configuration.start(self.clock(), candidate.id, self._snapshot(evaluation, configuration, candidate))
+                configuration = self.configurations.update(configuration)
+            elif configuration.candidate_strategy_id is None:
                 try:
                     candidate = self._build_candidate(evaluation, configuration)
                 except Exception as e:                   # cannot be built / validated: this one only
@@ -501,6 +578,14 @@ class StrategyEvaluationService:
                 self.design.set_section(strategy_id, "factors", _json(section))
             else:
                 self.design.set_factors(strategy_id, u["factor_ids"])
+        by_section: Dict[str, Dict[str, Any]] = {}
+        for path, value in configuration.parameters.items():
+            section, field = path.split(".", 1)
+            by_section.setdefault(section, {})[field] = value
+        if by_section:
+            strategy = self.strategies.get(strategy_id)
+            for section, values in by_section.items():
+                self.design.set_section(strategy_id, section, _json({**strategy.section(section), **values}))
 
     def _factor_candidates(self, strategy) -> Optional[List[str]]:
         """The model's named candidate features when its factors are chosen by exclusion (CSM), else None."""
@@ -535,6 +620,10 @@ class StrategyEvaluationService:
                                  "factors": sorted(names.get(i, str(i)) for i in factor["factor_ids"])}
                                 if factor else None),
             "code": {"commit": getattr(git, "commit", None), "dirty": getattr(git, "dirty", None)},
+            "parameters": dict(configuration.parameters),
+            "research_experiment_id": evaluation.experiment_id,
+            "reproduces_configuration_id": configuration.source_configuration_id,
+            "snapshot_version": 2,
         }
 
     # ================================================================================================================
@@ -565,8 +654,11 @@ class StrategyEvaluationService:
 
     def describe(self, configuration, labels: Optional[Dict[str, str]] = None) -> str:
         labels = labels or self.labels(configuration)
-        return (f"{labels['training_frequency']} training / {labels['trading_frequency']} trading / "
+        text = (f"{labels['training_frequency']} training / {labels['trading_frequency']} trading / "
                 f"{labels['stock_universe_id']} / {labels['factor_universe_id']}")
+        if configuration.parameters:
+            text += " / " + ", ".join(f"{k.split('.', 1)[1]}={v}" for k, v in configuration.parameters.items())
+        return text
 
     def progress(self, evaluation_id: int) -> Dict[str, Any]:
         counts = self.configurations.status_counts(evaluation_id)

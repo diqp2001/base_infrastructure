@@ -1,0 +1,13 @@
+{% extends "strategies/base.html" %}
+{% block title %}{% block page_title %}Research{% endblock %} · Research{% endblock %}
+{% block content %}
+<ul class="nav nav-pills small mb-3">
+    <li class="nav-item"><a class="nav-link {% if request.endpoint == 'research_experiments.dashboard' %}active{% endif %}" href="{{ url_for('research_experiments.dashboard') }}">Research dashboard</a></li>
+    <li class="nav-item"><a class="nav-link {% if request.endpoint == 'research_experiments.experiments' %}active{% endif %}" href="{{ url_for('research_experiments.experiments') }}">Experiments</a></li>
+    <li class="nav-item"><a class="nav-link" href="{{ url_for('research_experiments.new_experiment') }}">New experiment</a></li>
+    <li class="nav-item"><a class="nav-link" href="{{ url_for('research_registry.runs') }}">Backtest registry</a></li>
+    <li class="nav-item"><a class="nav-link" href="{{ url_for('research_registry.models') }}">Models</a></li>
+    <li class="nav-item"><a class="nav-link" href="{{ url_for('strategies.dashboard') }}">Strategies</a></li>
+</ul>
+{% block research %}{% endblock %}
+{% endblock %}

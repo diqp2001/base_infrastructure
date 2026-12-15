@@ -1,0 +1,39 @@
+{% extends "research_experiments/base.html" %}
+{% from "research_experiments/_macros.html" import fmt, status_badge %}
+{% block page_title %}Dashboard{% endblock %}
+{% block research %}
+<h3 class="mb-3">Research dashboard</h3>
+<div class="row g-2 mb-3">
+    {% for label, value in [('Experiments', d.experiments), ('Runs', d.runs), ('Running', d.running), ('Pending', d.pending), ('Failed / invalid runs', d.failed), ('Models trained (' ~ d.days ~ ' d)', d.trained_models)] %}
+    <div class="col-md-2"><div class="card"><div class="card-body py-2">
+        <div class="muted small">{{ label }}</div><div class="fs-4 fw-semibold">{{ value }}</div></div></div></div>
+    {% endfor %}
+</div>
+<div class="row g-3">
+    <div class="col-lg-6"><div class="card h-100"><div class="card-header">Running experiments</div><div class="card-body small">
+        {% for row in d.running_experiments %}
+            <div><a href="{{ url_for('research_experiments.experiment', experiment_id=row.experiment.id) }}">{{ row.experiment.name }}</a> · {{ row.runs }} runs</div>
+        {% else %}<span class="muted">Nothing is running.</span>{% endfor %}
+    </div></div></div>
+    <div class="col-lg-6"><div class="card h-100"><div class="card-header">Experiments with failures</div><div class="card-body small">
+        {% for row in d.failed_experiments %}
+            <div><a href="{{ url_for('research_experiments.experiment', experiment_id=row.experiment.id) }}">{{ row.experiment.name }}</a> {{ status_badge(row.status) }}</div>
+        {% else %}<span class="muted">None.</span>{% endfor %}
+    </div></div></div>
+    <div class="col-12"><div class="card"><div class="card-header">Runs completed in the last {{ d.days }} days</div>
+        <div class="card-body p-0"><table class="table table-sm mb-0">
+            <thead><tr><th>Experiment</th><th>Run</th><th>Configuration</th><th>Completed</th>
+                {% for m in ('Sharpe', 'E[Return]', 'MDD', 'Ave. Turnover') %}<th class="text-end">{{ metric_label(m) }}</th>{% endfor %}</tr></thead>
+            <tbody>{% for item in d.recent %}{% set r = item.run %}<tr>
+                <td>{{ item.experiment.name if item.experiment else '' }}</td>
+                <td><a href="{{ url_for('research_experiments.run', experiment_id=item.experiment.id, configuration_id=r.configuration.id) }}">#{{ r.number }}</a></td>
+                <td>{{ r.description }}</td><td>{{ r.completed_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                {% for m in ('Sharpe', 'E[Return]', 'MDD', 'Ave. Turnover') %}<td class="text-end">{{ fmt(m, r.metrics.get(m)) }}</td>{% endfor %}
+            </tr>{% else %}<tr><td colspan="8" class="muted">No run completed in this period.</td></tr>{% endfor %}</tbody>
+        </table></div></div></div>
+    <div class="col-12"><div class="card"><div class="card-header">Backtest activity ({{ d.days }} days, experiment runs)</div><div class="card-body small">
+        {% for status, n in d.backtests.items() %}{{ status_badge(status) }} {{ n }} &nbsp; {% else %}<span class="muted">No backtest.</span>{% endfor %}
+        · all backtests, including those outside experiments: <a href="{{ url_for('research_registry.runs') }}">backtest registry</a>
+    </div></div></div>
+</div>
+{% endblock %}

@@ -82,6 +82,8 @@ from src.infrastructure.models.ml.model_feature import ModelFeatureModel
 from src.infrastructure.models.ml.model_training import ModelTrainingModel
 from src.infrastructure.models.ml.training_metric import TrainingMetricModel
 from src.infrastructure.models.ml.model_artifact import ModelArtifactModel
+# Research experiments (the investigations strategy evaluations belong to)
+from src.infrastructure.models.research.research_experiment import ResearchExperimentModel  # noqa: F401
 # Strategies (one row per version) and their experiments
 from src.infrastructure.models.strategy.strategy import (
     StrategyModel, StrategyParameterModel, StrategyParameterValueModel, StrategyExperimentModel,

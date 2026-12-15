@@ -1,0 +1,8 @@
+{% macro fmt(name, value) -%}
+{%- if value is none -%}<span class="muted">—</span>
+{%- elif name in ('E[Return]', 'Vol.', 'MDD', 'Hit Rate', 'Downside Deviation', 'Cumulative return') -%}{{ '%.2f'|format(value * 100) }}%
+{%- elif name in ('Decisions evaluated',) -%}{{ value|int }}
+{%- else -%}{{ '%.3f'|format(value) }}{%- endif -%}
+{%- endmacro %}
+{% macro status_badge(status) -%}<span class="badge badge-{{ status }}">{{ status|replace('_', ' ') }}</span>{%- endmacro %}
+{% macro duration(d) -%}{% if d %}{{ (d.total_seconds() // 60)|int }} min{% else %}<span class="muted">—</span>{% endif %}{%- endmacro %}

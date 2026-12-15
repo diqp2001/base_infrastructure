@@ -50,6 +50,29 @@ class StrategyServices:
                                              artifact_repository=ModelArtifactRepository(session),
                                              **experiment_kwargs)
         self.evaluations = self._evaluation_service(session, **evaluation_kwargs)
+        self.research = self._research_service(session)
+
+    def _research_service(self, session):
+        """Research experiments (investigations grouping sweeps of any strategies) and their comparison."""
+        from src.application.services.research_experiments.experiment_comparison_service import (
+            ExperimentComparisonService,
+        )
+        from src.application.services.research_experiments.research_experiment_service import (
+            ResearchExperimentService,
+        )
+        from src.infrastructure.repositories.local_repo.backtest.backtest_run_repository import (
+            BacktestRunModelLinkRepository,
+            BacktestRunRepository,
+        )
+        from src.infrastructure.repositories.local_repo.research.research_experiment_repository import (
+            ResearchExperimentRepository,
+        )
+        research = ResearchExperimentService(ResearchExperimentRepository(session), self.evaluations,
+                                             backtest_runs=BacktestRunRepository(session),
+                                             model_links=BacktestRunModelLinkRepository(session),
+                                             clock=self.experiments.clock)
+        self.comparison = ExperimentComparisonService(research)
+        return research
 
     def _evaluation_service(self, session, evaluation_runner=None, **kwargs):
         """StrategyEvaluationService on the same session: its own worker process per evaluation, the experiments

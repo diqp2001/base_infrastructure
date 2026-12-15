@@ -14,6 +14,8 @@ src/interfaces/flask/
 │   │   ├── factors/             👈 factor research / analysis: base, analysis, generation, generation_job,
 │   │   │                           research, _analysis_section (included by every results page)
 │   │   ├── research_registry/   👈 /research: base, runs, run, compare, models, model
+│   │   ├── research_experiments/ 👈 /research/dashboard, /research/experiments: base, dashboard, list, edit,
+│   │   │                           experiment, sweep_new / _confirm, run, compare (research_experiment_controller)
 │   │   ├── strategies/          👈 /strategies: base, dashboard, new, view, edit, experiment, report, compare;
 │   │   │                           evaluation_new / _confirm, evaluation, evaluation_configuration, evaluation_use,
 │   │   │                           evaluations (/strategies/<id>/evaluations: strategy_evaluation_controller)

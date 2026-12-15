@@ -1,0 +1,22 @@
+{% extends "research_experiments/base.html" %}
+{% block page_title %}Confirm sweep · {{ e.name }}{% endblock %}
+{% block research %}
+<h3 class="mb-2">Confirm sweep · {{ e.name }}</h3>
+<div class="card mb-3"><div class="card-body small">
+    <div><b>{{ preview.count }}</b> run(s) of {{ strategy.name }} v{{ strategy.version }} ({{ strategy.strategy_type }}),
+        {{ form.get('start') }} → {{ form.get('end') }}, capital {{ form.get('initial_capital') }}.</div>
+    <div class="muted">Axes: {% for axis, n in preview.sizes.items() %}{{ axis }} ×{{ n }}{% if not loop.last %}, {% endif %}{% endfor %}</div>
+    {% if preview.hours %}<div class="muted">About {{ preview.hours }} hour(s) at {{ preview.minutes_per_run }} min per backtest of this project (one at a time).</div>{% endif %}
+    {% if preview.too_many %}<div class="alert alert-danger mt-2 py-1">Too many runs for one sweep: narrow the grid.</div>{% endif %}
+</div></div>
+{% if not preview.too_many %}
+<form method="post" action="{{ url_for('research_experiments.create_sweep', experiment_id=e.id) }}">
+    <input type="hidden" name="strategy_id" value="{{ strategy_id }}"><input type="hidden" name="action" value="run">
+    {% for k in form_lists %}{% for v in form.get(k, []) %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}{% endfor %}
+    {% for k in ('name', 'description', 'start', 'end', 'initial_capital', 'parameters', 'reuse_models') %}<input type="hidden" name="{{ k }}" value="{{ form.get(k, '') }}">{% endfor %}
+    {% if preview.needs_confirmation %}<label class="d-block small mb-2"><input class="form-check-input me-1" type="checkbox" name="confirm" value="yes" required> I want {{ preview.count }} backtests</label>{% endif %}
+    <button class="btn btn-sm btn-success">Create and run</button>
+    <a class="btn btn-sm btn-outline-secondary" href="javascript:history.back()">Back</a>
+</form>
+{% endif %}
+{% endblock %}

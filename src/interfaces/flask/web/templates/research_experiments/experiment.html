@@ -1,0 +1,79 @@
+{% extends "research_experiments/base.html" %}
+{% from "research_experiments/_macros.html" import fmt, status_badge, duration %}
+{% block page_title %}{{ e.name }}{% endblock %}
+{% block research %}
+<div class="d-flex justify-content-between align-items-start mb-3">
+    <div>
+        <h3 class="mb-1">{{ e.name }} {{ status_badge(status) }}{% if e.archived %} <span class="badge badge-archived">archived</span>{% endif %}</h3>
+        <div class="muted small">{{ type_labels[e.experiment_type] }}{% if e.project %} · project {{ e.project }}{% endif %}
+            · created {{ e.created_at.strftime('%Y-%m-%d') if e.created_at else '' }}{% if e.created_by %} by {{ e.created_by }}{% endif %}</div>
+        {% if e.description %}<div class="mt-2" style="white-space: pre-wrap">{{ e.description }}</div>{% endif %}
+    </div>
+    <div class="text-end">
+        <a class="btn btn-sm btn-success" href="{{ url_for('research_experiments.new_sweep', experiment_id=e.id) }}">New sweep (runs)</a>
+        <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('research_experiments.edit_experiment', experiment_id=e.id) }}">Edit</a>
+        {% if not e.archived %}<form class="d-inline" method="post" action="{{ url_for('research_experiments.archive_experiment', experiment_id=e.id) }}">
+            <button class="btn btn-sm btn-outline-danger" onclick="return confirm('Archive this experiment? Its runs are kept.')">Archive</button></form>{% endif %}
+    </div>
+</div>
+
+<div class="card mb-3" id="progress-card"><div class="card-body small">
+    <span id="progress-text">{{ overall.done }} / {{ overall.total }} runs ended
+    {% for st, n in overall.counts.items() %}· {{ st }} {{ n }} {% endfor %}
+    {% if overall.current %}· running: run {{ overall.current.number }} ({{ overall.current.description }}){% endif %}</span>
+    <div class="progress mt-1" style="height: 6px"><div class="progress-bar" id="progress-bar" style="width: {{ overall.percent }}%"></div></div>
+    {% if strategies %}<div class="muted mt-2">Strategies: {% for st in strategies %}<a href="{{ url_for('strategies.view', configuration_id=st.id) }}">{{ st.name }} v{{ st.version }}</a> ({{ st.strategy_type }}, model {{ st.model_type or '—' }}){% if not loop.last %}, {% endif %}{% endfor %}</div>{% endif %}
+</div></div>
+
+<div class="card mb-3"><div class="card-header">Sweeps</div><div class="card-body p-0"><table class="table table-sm mb-0">
+    <thead><tr><th>Sweep</th><th>Strategy</th><th>Period</th><th class="text-end">Capital</th><th>Grid</th><th>Status</th><th>Progress</th><th></th></tr></thead>
+    <tbody>{% for sw in sweeps %}{% set p = progress[sw.id] %}<tr>
+        <td>{{ sw.name }}</td><td>#{{ sw.strategy_id }}</td><td>{{ sw.evaluation_start }} → {{ sw.evaluation_end }}</td>
+        <td class="text-end">{{ '{:,.0f}'.format(sw.initial_capital) }}</td>
+        <td class="small">{% for axis, n in sw.grid.sizes.items() if n > 1 %}{{ axis }} ×{{ n }} {% else %}one configuration{% endfor %}</td>
+        <td>{{ status_badge(sw.status) }}</td><td>{{ p.done }} / {{ p.total }}</td>
+        <td class="text-end">{% if sw.status in ('pending', 'running') %}<form class="d-inline" method="post" action="{{ url_for('research_experiments.sweep_action', experiment_id=e.id, evaluation_id=sw.id, action='cancel') }}"><button class="btn btn-sm btn-outline-danger py-0">Cancel</button></form>
+            {% elif sw.status == 'failed' %}<form class="d-inline" method="post" action="{{ url_for('research_experiments.sweep_action', experiment_id=e.id, evaluation_id=sw.id, action='resume') }}"><button class="btn btn-sm btn-outline-primary py-0">Resume</button></form>{% endif %}
+            <a class="small" href="{{ url_for('strategy_evaluations.evaluation', strategy_id=sw.strategy_id, evaluation_id=sw.id) }}">matrix</a></td>
+    </tr>{% else %}<tr><td colspan="8" class="muted">No sweep yet: <a href="{{ url_for('research_experiments.new_sweep', experiment_id=e.id) }}">add one</a> to create runs.</td></tr>{% endfor %}</tbody>
+</table></div></div>
+
+{% if ranking %}<div class="card mb-3"><div class="card-header">Best runs by {{ metric_label(metric) }} {% if metric in lower_is_better %}(lower is better){% endif %}</div><div class="card-body small">
+    {% for x in ranking %}<div>{{ x.rank }}. <a href="{{ url_for('research_experiments.run', experiment_id=e.id, configuration_id=x.run.configuration.id) }}">run {{ x.run.number }}</a> {{ fmt(metric, x.value) }} · {{ x.run.description }}</div>{% endfor %}
+</div></div>{% endif %}
+
+<form method="get" action="{{ url_for('research_experiments.compare') }}">
+<div class="card"><div class="card-header d-flex justify-content-between align-items-center">
+    <span>Runs</span>
+    <span class="small">
+        <a href="?sort=number">by number</a> ·
+        {% for m in ranking_metrics %}<a href="?sort=metric&metric={{ m|urlencode }}" {% if sort == 'metric' and metric == m %}class="fw-bold"{% endif %}>{{ metric_label(m) }}</a>{% if not loop.last %} · {% endif %}{% endfor %}
+        <button class="btn btn-sm btn-primary ms-2 py-0">Compare selected</button>
+    </span>
+</div><div class="card-body p-0" style="overflow-x: auto"><table class="table table-sm mb-0">
+    <thead><tr><th></th><th>Run</th><th>Configuration</th><th>Status</th><th>Started</th><th>Duration</th>
+        {% for m in metrics %}<th class="text-end">{{ metric_label(m) }}</th>{% endfor %}<th class="text-end">AUC</th><th></th></tr></thead>
+    <tbody>{% for r in runs %}<tr>
+        <td><input class="form-check-input" type="checkbox" name="run" value="{{ r.configuration.id }}"></td>
+        <td><a href="{{ url_for('research_experiments.run', experiment_id=e.id, configuration_id=r.configuration.id) }}">#{{ r.number }}</a>{% if r.reproduces %} <span class="muted small" title="re-run of configuration {{ r.reproduces }}">↻</span>{% endif %}</td>
+        <td class="small">{{ r.description }}{% if r.strategy %} <span class="muted">· {{ r.strategy.name }}</span>{% endif %}</td>
+        <td>{{ status_badge(r.status) }}</td>
+        <td class="small">{{ r.started_at.strftime('%m-%d %H:%M') if r.started_at else '' }}</td><td class="small">{{ duration(r.duration) }}</td>
+        {% for m in metrics %}<td class="text-end">{{ fmt(m, r.metrics.get(m)) }}</td>{% endfor %}
+        <td class="text-end">{{ fmt('auc', r.classification.get('Mean AUC (vs realised above-median)')) }}</td>
+        <td class="text-end small"><a href="{{ url_for('research_experiments.new_sweep', experiment_id=e.id, from_run=r.configuration.id) }}">duplicate</a></td>
+    </tr>{% else %}<tr><td colspan="12" class="muted">No run yet.</td></tr>{% endfor %}</tbody>
+</table></div></div>
+</form>
+{% if status in ('running',) %}
+<script>
+setInterval(function () {
+    fetch("{{ url_for('research_experiments.experiment_status_json', experiment_id=e.id) }}").then(r => r.json()).then(p => {
+        document.getElementById('progress-bar').style.width = p.percent + '%';
+        document.getElementById('progress-text').textContent = p.done + ' / ' + p.total + ' runs ended' + (p.current ? ' · running: run ' + p.current.number + ' (' + p.current.description + ')' : '');
+        if (p.status !== 'running') { window.location.reload(); }
+    });
+}, 20000);
+</script>
+{% endif %}
+{% endblock %}

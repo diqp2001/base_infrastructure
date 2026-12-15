@@ -1,0 +1,32 @@
+{% extends "research_experiments/base.html" %}
+{% from "research_experiments/_macros.html" import fmt, status_badge %}
+{% block page_title %}Experiments{% endblock %}
+{% block research %}
+<div class="d-flex justify-content-between align-items-center mb-2">
+    <h3 class="mb-0">Experiments</h3>
+    <a class="btn btn-sm btn-success" href="{{ url_for('research_experiments.new_experiment') }}">New experiment</a>
+</div>
+<form class="row g-2 small mb-3" method="get">
+    <div class="col-md-3"><input class="form-control form-control-sm" name="q" placeholder="name, description, project" value="{{ args.get('q', '') }}"></div>
+    <div class="col-md-2"><select class="form-select form-select-sm" name="type"><option value="">all types</option>
+        {% for k, label in type_labels.items() %}<option value="{{ k }}" {% if args.get('type') == k %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+    <div class="col-md-2"><select class="form-select form-select-sm" name="status"><option value="">all statuses</option>
+        {% for st in ('draft', 'running', 'completed', 'completed_with_errors', 'failed', 'cancelled') %}<option value="{{ st }}" {% if args.get('status') == st %}selected{% endif %}>{{ st|replace('_', ' ') }}</option>{% endfor %}</select></div>
+    <div class="col-md-2"><select class="form-select form-select-sm" name="sort">
+        {% for k, label in [('updated', 'latest activity'), ('name', 'name'), ('runs', 'runs'), ('best', 'best run')] %}<option value="{{ k }}" {% if args.get('sort', 'updated') == k %}selected{% endif %}>sort: {{ label }}</option>{% endfor %}</select></div>
+    <div class="col-md-2"><select class="form-select form-select-sm" name="metric">
+        {% for m in ranking_metrics %}<option value="{{ m }}" {% if metric == m %}selected{% endif %}>best by {{ metric_label(m) }}</option>{% endfor %}</select></div>
+    <div class="col-md-1"><button class="btn btn-sm btn-primary w-100">Filter</button></div>
+</form>
+<div class="card"><div class="card-body p-0"><table class="table table-sm mb-0">
+    <thead><tr><th>Experiment</th><th>Project</th><th>Type</th><th class="text-end">Runs</th><th>Status</th><th>Latest run</th><th>Best run ({{ metric_label(metric) }})</th><th>Description</th></tr></thead>
+    <tbody>{% for row in rows %}{% set e = row.experiment %}<tr>
+        <td><a href="{{ url_for('research_experiments.experiment', experiment_id=e.id) }}">{{ e.name }}</a>{% if e.archived %} <span class="badge badge-archived">archived</span>{% endif %}</td>
+        <td>{{ e.project or '—' }}</td><td>{{ type_labels[e.experiment_type] }}</td><td class="text-end">{{ row.runs }}</td>
+        <td>{{ status_badge(row.status) }}</td>
+        <td>{% if row.latest %}{{ status_badge(row.latest.status) }} {{ row.latest_at.strftime('%Y-%m-%d %H:%M') if row.latest_at else '' }}{% else %}<span class="muted">no run</span>{% endif %}</td>
+        <td>{% if row.best %}<a href="{{ url_for('research_experiments.run', experiment_id=e.id, configuration_id=row.best.run.configuration.id) }}">#{{ row.best.run.number }}</a> {{ fmt(metric, row.best.value) }}{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td class="muted">{{ e.description[:120] }}</td>
+    </tr>{% else %}<tr><td colspan="8" class="muted">No experiment{% if args %} matches these filters{% endif %}.</td></tr>{% endfor %}</tbody>
+</table></div></div>
+{% endblock %}

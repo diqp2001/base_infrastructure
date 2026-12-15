@@ -93,6 +93,15 @@ class BacktestRunRepository(BaseLocalRepository, BacktestRunPort):
     def get_all(self) -> List[BacktestRun]:
         return [self._to_entity(m) for m in self.session.query(BacktestRunModel).order_by(BacktestRunModel.id).all()]
 
+    def get_by_strategy_experiments(self, experiment_ids) -> Dict[int, BacktestRun]:
+        """{strategy_experiment_id: its latest registry run} for these strategy experiments, in one query."""
+        ids = sorted({int(i) for i in experiment_ids if i is not None})
+        if not ids:
+            return {}
+        rows = (self.session.query(BacktestRunModel).filter(BacktestRunModel.strategy_experiment_id.in_(ids))
+                .order_by(BacktestRunModel.id).all())
+        return {m.strategy_experiment_id: self._to_entity(m) for m in rows}
+
     def delete(self, id: int) -> bool:
         orm = self.session.get(BacktestRunModel, id)
         if orm is None:

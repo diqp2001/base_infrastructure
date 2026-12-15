@@ -1,0 +1,23 @@
+{% extends "research_experiments/base.html" %}
+{% block page_title %}{{ 'Edit ' ~ e.name if e else 'New experiment' }}{% endblock %}
+{% block research %}
+<h3 class="mb-3">{{ 'Edit experiment' if e else 'New experiment' }}</h3>
+{% if problems %}<div class="alert alert-danger py-2"><ul class="mb-0">{% for p in problems %}<li>{{ p }}</li>{% endfor %}</ul></div>{% endif %}
+<form method="post" action="{{ url_for('research_experiments.edit_experiment', experiment_id=e.id) if e else url_for('research_experiments.create_experiment') }}">
+<div class="card"><div class="card-body row g-2 small">
+    <div class="col-md-6"><label class="form-label">Name</label>
+        <input class="form-control form-control-sm" name="name" required maxlength="200" value="{{ form.get('name') or (e.name if e else '') }}" placeholder="e.g. CSM retraining frequency"></div>
+    <div class="col-md-3"><label class="form-label">Type</label>
+        <select class="form-select form-select-sm" name="experiment_type">
+            {% set current = form.get('experiment_type') or (e.experiment_type if e else 'end_to_end') %}
+            {% for k, label in type_labels.items() %}<option value="{{ k }}" {% if current == k %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select></div>
+    <div class="col-md-3"><label class="form-label">Project</label>
+        <input class="form-control form-control-sm" name="project" value="{{ form.get('project') or (e.project if e and e.project else '') }}" placeholder="e.g. cross_sectional"></div>
+    <div class="col-12"><label class="form-label">Research question / description</label>
+        <textarea class="form-control form-control-sm" name="description" rows="4">{{ form.get('description') or (e.description if e else '') }}</textarea></div>
+    <div class="col-12"><button class="btn btn-sm btn-success">{{ 'Save' if e else 'Create experiment' }}</button>
+        <span class="muted ms-2">Runs are added afterwards, as sweeps of one or several strategies.</span></div>
+</div></div>
+</form>
+{% endblock %}

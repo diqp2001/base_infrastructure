@@ -17,7 +17,7 @@ SQLAlchemy models (src/infrastructure/models, one registry: ModelBase)
 |---|---|
 | `alembic.ini` | Alembic configuration (repo root). It holds no database URL. |
 | `src/infrastructure/database/migrations/env.py` | `target_metadata = ModelBase.metadata`, URL resolution, safety filter. |
-| `src/infrastructure/database/migrations/versions/` | The migrations. `0001` = the baseline: every table of the models, 2026-11-23. |
+| `src/infrastructure/database/migrations/versions/` | The migrations. `0001` = the baseline: every table of the models, 2026-11-23; `0002` strategy evaluations (2026-11-30); `0003` research experiments (2026-12-14: `research_experiments`, `strategy_evaluations.experiment_id`, `strategy_evaluation_configurations.parameters` / `source_configuration_id`). |
 | `src/infrastructure/database/migration_status.py` | Read only: a database's revision, the head, and its differences from the models. |
 | `src/infrastructure/database/legacy_schema.py` | Brings a database created before Alembic to the baseline (additive only), before stamping. |
 

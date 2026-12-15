@@ -239,6 +239,16 @@ class StrategyEvaluationRepository(_Base, StrategyEvaluationPort):
                 .order_by(StrategyEvaluationModel.id).all())
         return [self.mapper.to_domain(r) for r in rows]
 
+    def get_by_experiments(self, experiment_ids: List[int]) -> list:
+        """The sweeps of these research experiments, oldest first."""
+        ids = sorted({int(i) for i in experiment_ids if i is not None})
+        if not ids:
+            return []
+        rows = (self.session.query(StrategyEvaluationModel)
+                .filter(StrategyEvaluationModel.experiment_id.in_(ids))
+                .order_by(StrategyEvaluationModel.id).all())
+        return [self.mapper.to_domain(r) for r in rows]
+
 
 class StrategyEvaluationConfigurationRepository(_Base, StrategyEvaluationConfigurationPort):
     model_class = StrategyEvaluationConfigurationModel
@@ -278,6 +288,23 @@ class StrategyEvaluationConfigurationRepository(_Base, StrategyEvaluationConfigu
         row = (self.session.query(model).filter(model.selected_strategy_id == strategy_id)
                .order_by(model.selected_at.desc()).first())
         return self.mapper.to_domain(row)
+
+    def get_by_evaluations(self, evaluation_ids: List[int]) -> list:
+        """The configurations of these evaluations in one query, by evaluation then position."""
+        ids = sorted({int(i) for i in evaluation_ids if i is not None})
+        if not ids:
+            return []
+        model = StrategyEvaluationConfigurationModel
+        rows = (self.session.query(model).filter(model.evaluation_id.in_(ids))
+                .order_by(model.evaluation_id, model.position).all())
+        return [self.mapper.to_domain(r) for r in rows]
+
+    def active_reruns_of(self, configuration_id: int) -> list:
+        """Pending or running re-runs of a configuration (a second request is refused while one is active)."""
+        model = StrategyEvaluationConfigurationModel
+        rows = (self.session.query(model).filter(model.source_configuration_id == configuration_id,
+                                                 model.status.in_(("pending", "running"))).all())
+        return [self.mapper.to_domain(r) for r in rows]
 
     def add_all(self, entities: list) -> int:
         """All the configurations of an evaluation in one transaction."""

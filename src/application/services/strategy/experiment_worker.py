@@ -49,6 +49,14 @@ def summarise(report) -> Dict[str, Any]:
                           if isinstance(v, (int, float))}
         out["benchmarks"] = {str(name): {"Sharpe": float(r["Sharpe"]) if "Sharpe" in r and r["Sharpe"] == r["Sharpe"]
                                          else None} for name, r in table.iterrows() if name != out["model"]}
+    prediction = getattr(report, "table_prediction", None)          # classification quality (CSM)
+    if prediction is not None and "Value" in getattr(prediction, "columns", ()):
+        out["classification"] = {str(k): float(v) for k, v in prediction["Value"].items()
+                                 if isinstance(v, (int, float)) and v == v}
+    quintiles = getattr(report, "table_quintiles", None)             # metrics per score quintile and Q5 - Q1
+    if quintiles is not None and len(quintiles):
+        out["quintiles"] = {str(q): {str(k): float(v) for k, v in row.items() if isinstance(v, (int, float))
+                                     and v == v} for q, row in quintiles.iterrows()}
     cov = getattr(report, "coverage_summary", None)
     if cov is not None and "Value" in cov:
         out["coverage"] = {str(k): (float(v) if isinstance(v, (int, float)) else str(v))
